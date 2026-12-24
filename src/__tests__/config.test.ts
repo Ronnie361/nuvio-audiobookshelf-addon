@@ -55,12 +55,29 @@ describe('config', () => {
     });
   });
 
+  it('encodes and decodes username + password configuration round-trip', () => {
+    const token = encodeConfig({
+      absUrl: 'https://abs.example.com/',
+      username: 'alice',
+      password: ' my secret pass ',
+    });
+
+    expect(decodeConfig(token)).toEqual({
+      absUrl: 'https://abs.example.com',
+      username: 'alice',
+      password: ' my secret pass ',
+      libraryIds: [],
+      includeContinueListening: true,
+      streamAuthMode: 'header',
+    });
+  });
+
   it('throws ConfigError on malformed config tokens', () => {
     expect(() => decodeConfig('!!!invalid!!!')).toThrow(ConfigError);
     expect(() => decodeConfig(Buffer.from('{}').toString('base64url'))).toThrow(ConfigError);
   });
 
-  it('loads default config from environment variables when present', () => {
+  it('loads default config from environment variables using API key or username/password', () => {
     expect(loadEnvDefaultConfig({})).toBeNull();
     expect(
       loadEnvDefaultConfig({
@@ -76,6 +93,21 @@ describe('config', () => {
       libraryIds: ['lib_a', 'lib_b'],
       includeContinueListening: false,
       streamAuthMode: 'query',
+    });
+
+    expect(
+      loadEnvDefaultConfig({
+        ABS_URL: 'https://abs.local',
+        ABS_USERNAME: 'reader',
+        ABS_PASSWORD: 'secret-password',
+      }),
+    ).toEqual({
+      absUrl: 'https://abs.local',
+      username: 'reader',
+      password: 'secret-password',
+      libraryIds: [],
+      includeContinueListening: true,
+      streamAuthMode: 'header',
     });
   });
 });

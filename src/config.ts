@@ -39,9 +39,13 @@ export function normalizeStreamAuthMode(value: unknown): StreamAuthMode {
 
 export function normalizeConfig(input: AddonUserConfig): ResolvedAddonConfig {
   const absUrl = normalizeAbsUrl(input.absUrl ?? '');
-  const apiKey = (input.apiKey ?? '').trim();
-  if (!apiKey) {
-    throw new ConfigError('Audiobookshelf API key is required.');
+  const apiKey = (input.apiKey ?? '').trim() || undefined;
+  const username = (input.username ?? '').trim() || undefined;
+  // Passwords may intentionally have leading/trailing spaces; only treat empty string as missing
+  const password = typeof input.password === 'string' && input.password.length > 0 ? input.password : undefined;
+
+  if (!apiKey && (!username || !password)) {
+    throw new ConfigError('Provide either your Audiobookshelf username & password or an API key.');
   }
 
   const libraryIds = Array.isArray(input.libraryIds)
@@ -50,7 +54,7 @@ export function normalizeConfig(input: AddonUserConfig): ResolvedAddonConfig {
 
   return {
     absUrl,
-    apiKey,
+    ...(apiKey ? { apiKey } : { username, password }),
     libraryIds,
     includeContinueListening: input.includeContinueListening !== false,
     streamAuthMode: normalizeStreamAuthMode(input.streamAuthMode),
@@ -64,8 +68,13 @@ export function encodeConfig(input: AddonUserConfig): string {
   const normalized = normalizeConfig(input);
   const compact: Record<string, unknown> = {
     u: normalized.absUrl,
-    k: normalized.apiKey,
   };
+  if (normalized.apiKey) {
+    compact.k = normalized.apiKey;
+  } else {
+    compact.un = normalized.username;
+    compact.pw = normalized.password;
+  }
   if (normalized.libraryIds.length > 0) {
     compact.l = normalized.libraryIds;
   }
@@ -80,7 +89,7 @@ export function encodeConfig(input: AddonUserConfig): string {
 
 /**
  * Decodes a base64url config token from a request path.
- * Supports both compact keys (u, k, l, c, a) and full property names.
+ * Supports both compact keys (u, k, un, pw, l, c, a) and full property names.
  */
 export function decodeConfig(token: string): ResolvedAddonConfig {
   if (!token || typeof token !== 'string') {
@@ -101,7 +110,11 @@ export function decodeConfig(token: string): ResolvedAddonConfig {
 
   const record = parsed as Record<string, unknown>;
   const absUrl = typeof record.u === 'string' ? record.u : typeof record.absUrl === 'string' ? record.absUrl : '';
-  const apiKey = typeof record.k === 'string' ? record.k : typeof record.apiKey === 'string' ? record.apiKey : '';
+  const apiKey = typeof record.k === 'string' ? record.k : typeof record.apiKey === 'string' ? record.apiKey : undefined;
+  const username =
+    typeof record.un === 'string' ? record.un : typeof record.username === 'string' ? record.username : undefined;
+  const password =
+    typeof record.pw === 'string' ? record.pw : typeof record.password === 'string' ? record.password : undefined;
   const rawLibraries = Array.isArray(record.l)
     ? record.l
     : Array.isArray(record.libraryIds)
@@ -118,6 +131,8 @@ export function decodeConfig(token: string): ResolvedAddonConfig {
   return normalizeConfig({
     absUrl,
     apiKey,
+    username,
+    password,
     libraryIds: rawLibraries.map(String),
     includeContinueListening,
     streamAuthMode,
@@ -126,13 +141,16 @@ export function decodeConfig(token: string): ResolvedAddonConfig {
 
 /**
  * Reads optional default configuration from environment variables.
- * Returns null if ABS_URL or ABS_API_KEY is not configured.
+ * Supports either ABS_API_KEY or ABS_USERNAME + ABS_PASSWORD.
+ * Returns null if ABS_URL or credentials are not configured.
  */
 export function loadEnvDefaultConfig(env: NodeJS.ProcessEnv = process.env): ResolvedAddonConfig | null {
   const absUrl = env.ABS_URL?.trim();
-  const apiKey = env.ABS_API_KEY?.trim();
+  const apiKey = env.ABS_API_KEY?.trim() || undefined;
+  const username = env.ABS_USERNAME?.trim() || undefined;
+  const password = env.ABS_PASSWORD && env.ABS_PASSWORD.length > 0 ? env.ABS_PASSWORD : undefined;
 
-  if (!absUrl || !apiKey) {
+  if (!absUrl || (!apiKey && (!username || !password))) {
     return null;
   }
 
@@ -149,6 +167,8 @@ export function loadEnvDefaultConfig(env: NodeJS.ProcessEnv = process.env): Reso
   return normalizeConfig({
     absUrl,
     apiKey,
+    username,
+    password,
     libraryIds,
     includeContinueListening,
     streamAuthMode,

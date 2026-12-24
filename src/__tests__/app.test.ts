@@ -85,6 +85,21 @@ function createMockFetch() {
     const url = new URL(String(input));
     const pathname = url.pathname;
 
+    if (pathname === '/login') {
+      return new Response(
+        JSON.stringify({
+          user: {
+            id: 'u_1',
+            username: 'reader',
+            accessToken: 'session-jwt-token',
+            refreshToken: 'session-refresh-token',
+          },
+          serverSettings: { version: '2.26.0' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
     if (pathname === '/api/authorize') {
       return new Response(
         JSON.stringify({
@@ -369,5 +384,36 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
     const configPage = await request(app).get('/configure');
     expect(configPage.status).toBe(200);
     expect(configPage.text).toContain('Audiobookshelf for Nuvio');
+  });
+
+  it('supports username + password authentication without an API key across test-connection, manifest, and stream', async () => {
+    const app = createApp({ defaultConfig: null, fetchImpl: createMockFetch() });
+
+    const testRes = await request(app)
+      .post('/api/test-connection')
+      .send({ absUrl: 'https://abs.example.com', username: 'reader', password: 'my-password' });
+    expect(testRes.status).toBe(200);
+    expect(testRes.body).toMatchObject({
+      ok: true,
+      username: 'reader',
+      serverVersion: '2.26.0',
+      libraries: [{ id: 'lib_books', name: 'Audiobooks', mediaType: 'book' }],
+    });
+
+    const encodeRes = await request(app)
+      .post('/api/encode-config')
+      .send({ absUrl: 'https://abs.example.com', username: 'reader', password: 'my-password' });
+    expect(encodeRes.status).toBe(200);
+    const token = encodeRes.body.token as string;
+
+    const manifestRes = await request(app).get(`/${token}/manifest.json`);
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.body.catalogs).toHaveLength(2);
+
+    const streamRes = await request(app).get(`/${token}/stream/audiobook/${encodeURIComponent('abs:li_dune')}.json`);
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.body.streams[0].behaviorHints.proxyHeaders.request.Authorization).toBe(
+      'Bearer session-jwt-token',
+    );
   });
 });

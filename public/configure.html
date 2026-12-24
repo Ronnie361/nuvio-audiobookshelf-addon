@@ -113,6 +113,42 @@
         color: #fecaca;
       }
 
+      .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 4px;
+        border-radius: 11px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        margin-bottom: 18px;
+      }
+
+      .tab-btn {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        font-size: 0.88rem;
+        font-weight: 600;
+        padding: 9px 12px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .tab-btn.active {
+        background: var(--accent-soft);
+        color: #fde68a;
+      }
+
+      .auth-panel {
+        display: none;
+      }
+
+      .auth-panel.active {
+        display: block;
+      }
+
       .field {
         margin-bottom: 18px;
       }
@@ -348,27 +384,69 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="apiKey">Audiobookshelf API Key</label>
-            <div class="input-row">
+          <div class="tabs" role="tablist" aria-label="Authentication method">
+            <button type="button" id="tabLogin" class="tab-btn active" role="tab" aria-selected="true">
+              Username &amp; Password
+            </button>
+            <button type="button" id="tabApiKey" class="tab-btn" role="tab" aria-selected="false">
+              API Key (Optional)
+            </button>
+          </div>
+
+          <div id="panelLogin" class="auth-panel active">
+            <div class="field">
+              <label for="username">Username</label>
               <input
-                id="apiKey"
-                name="apiKey"
-                type="password"
-                placeholder="Paste your Audiobookshelf API key"
-                autocomplete="off"
-                required
+                id="username"
+                name="username"
+                type="text"
+                placeholder="Your Audiobookshelf username"
+                autocomplete="username"
               />
-              <button type="button" id="toggleKeyBtn" class="btn btn-secondary">Show</button>
             </div>
-            <div class="hint">
-              Create one in Audiobookshelf under <strong>Settings → Users → API Keys</strong>.
+
+            <div class="field">
+              <label for="password">Password</label>
+              <div class="input-row">
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  placeholder="Your Audiobookshelf password"
+                  autocomplete="current-password"
+                />
+                <button type="button" id="togglePasswordBtn" class="btn btn-secondary">Show</button>
+              </div>
+              <div class="hint">
+                Signs in via Audiobookshelf's <code>/login</code> endpoint and refreshes access tokens automatically.
+                Treat the generated manifest URL as private (or configure <code>ABS_USERNAME</code> &amp;
+                <code>ABS_PASSWORD</code> in <code>.env</code> so no credentials appear in the URL).
+              </div>
+            </div>
+          </div>
+
+          <div id="panelApiKey" class="auth-panel">
+            <div class="field">
+              <label for="apiKey">Audiobookshelf API Key</label>
+              <div class="input-row">
+                <input
+                  id="apiKey"
+                  name="apiKey"
+                  type="password"
+                  placeholder="Paste your Audiobookshelf API key"
+                  autocomplete="off"
+                />
+                <button type="button" id="toggleKeyBtn" class="btn btn-secondary">Show</button>
+              </div>
+              <div class="hint">
+                Optional revocable key from Audiobookshelf under <strong>Settings → Users → API Keys</strong>.
+              </div>
             </div>
           </div>
 
           <div class="field">
             <button type="button" id="testBtn" class="btn btn-secondary" style="width: 100%">
-              Test Connection &amp; Load Libraries
+              Sign In &amp; Load Libraries
             </button>
             <div id="testBanner" class="banner" style="margin-top: 12px; margin-bottom: 0"></div>
             <div id="librariesBox" class="libraries-box">
@@ -430,8 +508,15 @@
 
     <script>
       const absUrlInput = document.getElementById('absUrl');
+      const usernameInput = document.getElementById('username');
+      const passwordInput = document.getElementById('password');
+      const togglePasswordBtn = document.getElementById('togglePasswordBtn');
       const apiKeyInput = document.getElementById('apiKey');
       const toggleKeyBtn = document.getElementById('toggleKeyBtn');
+      const tabLogin = document.getElementById('tabLogin');
+      const tabApiKey = document.getElementById('tabApiKey');
+      const panelLogin = document.getElementById('panelLogin');
+      const panelApiKey = document.getElementById('panelApiKey');
       const testBtn = document.getElementById('testBtn');
       const testBanner = document.getElementById('testBanner');
       const librariesBox = document.getElementById('librariesBox');
@@ -447,8 +532,35 @@
       const envAbsUrl = document.getElementById('envAbsUrl');
       const copyDefaultBtn = document.getElementById('copyDefaultBtn');
 
+      let authTab = 'login';
       let loadedLibraries = [];
       let preselectedLibraryIds = null;
+
+      function setAuthTab(mode) {
+        authTab = mode === 'apikey' ? 'apikey' : 'login';
+        const isLogin = authTab === 'login';
+        tabLogin.classList.toggle('active', isLogin);
+        tabLogin.setAttribute('aria-selected', String(isLogin));
+        tabApiKey.classList.toggle('active', !isLogin);
+        tabApiKey.setAttribute('aria-selected', String(!isLogin));
+        panelLogin.classList.toggle('active', isLogin);
+        panelApiKey.classList.toggle('active', !isLogin);
+        testBtn.textContent = isLogin ? 'Sign In & Load Libraries' : 'Test Connection & Load Libraries';
+      }
+
+      tabLogin.addEventListener('click', () => setAuthTab('login'));
+      tabApiKey.addEventListener('click', () => setAuthTab('apikey'));
+
+      function bindSecretToggle(input, button) {
+        button.addEventListener('click', () => {
+          const hidden = input.type === 'password';
+          input.type = hidden ? 'text' : 'password';
+          button.textContent = hidden ? 'Hide' : 'Show';
+        });
+      }
+
+      bindSecretToggle(passwordInput, togglePasswordBtn);
+      bindSecretToggle(apiKeyInput, toggleKeyBtn);
 
       function showBanner(el, type, text) {
         el.className = `banner show ${type}`;
@@ -472,11 +584,19 @@
         }
       }
 
-      toggleKeyBtn.addEventListener('click', () => {
-        const hidden = apiKeyInput.type === 'password';
-        apiKeyInput.type = hidden ? 'text' : 'password';
-        toggleKeyBtn.textContent = hidden ? 'Hide' : 'Show';
-      });
+      function getAuthPayload() {
+        if (authTab === 'apikey') {
+          return {
+            absUrl: absUrlInput.value.trim(),
+            apiKey: apiKeyInput.value.trim(),
+          };
+        }
+        return {
+          absUrl: absUrlInput.value.trim(),
+          username: usernameInput.value.trim(),
+          password: passwordInput.value,
+        };
+      }
 
       // Check if .env default config is active
       fetch('/api/status')
@@ -503,7 +623,14 @@
           const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
           const parsed = JSON.parse(atob(padded));
           if (parsed.u || parsed.absUrl) absUrlInput.value = parsed.u || parsed.absUrl;
-          if (parsed.k || parsed.apiKey) apiKeyInput.value = parsed.k || parsed.apiKey;
+          if (parsed.k || parsed.apiKey) {
+            apiKeyInput.value = parsed.k || parsed.apiKey;
+            setAuthTab('apikey');
+          } else if (parsed.un || parsed.username) {
+            usernameInput.value = parsed.un || parsed.username;
+            if (parsed.pw || parsed.password) passwordInput.value = parsed.pw || parsed.password;
+            setAuthTab('login');
+          }
           if (typeof parsed.c === 'boolean') includeContinueListening.checked = parsed.c;
           if (parsed.a === 'query' || parsed.streamAuthMode === 'query') streamAuthMode.value = 'query';
           if (Array.isArray(parsed.l)) preselectedLibraryIds = new Set(parsed.l);
@@ -538,15 +665,12 @@
       testBtn.addEventListener('click', async () => {
         hideBanner(testBanner);
         testBtn.disabled = true;
-        testBtn.textContent = 'Connecting…';
+        testBtn.textContent = authTab === 'login' ? 'Signing in…' : 'Connecting…';
         try {
           const res = await fetch('/api/test-connection', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              absUrl: absUrlInput.value.trim(),
-              apiKey: apiKeyInput.value.trim(),
-            }),
+            body: JSON.stringify(getAuthPayload()),
           });
           const data = await res.json();
           if (!res.ok) {
@@ -556,7 +680,7 @@
           showBanner(
             testBanner,
             'success',
-            `Connected as ${data.username}${versionSuffix}. Found ${data.libraries.length} audiobook ${data.libraries.length === 1 ? 'library' : 'libraries'}.`,
+            `Signed in as ${data.username}${versionSuffix}. Found ${data.libraries.length} audiobook ${data.libraries.length === 1 ? 'library' : 'libraries'}.`,
           );
           renderLibraries(data.libraries);
         } catch (err) {
@@ -564,7 +688,8 @@
           librariesBox.classList.remove('show');
         } finally {
           testBtn.disabled = false;
-          testBtn.textContent = 'Test Connection & Load Libraries';
+          testBtn.textContent =
+            authTab === 'login' ? 'Sign In & Load Libraries' : 'Test Connection & Load Libraries';
         }
       });
 
@@ -581,7 +706,6 @@
             showBanner(testBanner, 'error', 'Select at least one audiobook library.');
             return;
           }
-          // Only encode libraryIds when user picked a strict subset
           if (checked.length < loadedLibraries.length) {
             selectedLibraryIds = checked;
           }
@@ -592,8 +716,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              absUrl: absUrlInput.value.trim(),
-              apiKey: apiKeyInput.value.trim(),
+              ...getAuthPayload(),
               libraryIds: selectedLibraryIds,
               includeContinueListening: includeContinueListening.checked,
               streamAuthMode: streamAuthMode.value,

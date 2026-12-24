@@ -460,8 +460,9 @@ function buildStreamEntry(
   total: number,
   client: AudiobookshelfClient,
   config: ResolvedAddonConfig,
+  accessToken: string,
 ): StremioStream {
-  const url = client.buildAudioFileUrl(item.id, String(file.ino));
+  const url = client.buildAudioFileUrl(item.id, String(file.ino), accessToken);
   const filename = file.metadata?.filename || `Track ${index + 1}`;
   const cleanTitle = file.metaTags?.tagTitle || filename.replace(/\.[^.]+$/, '');
   const codec = file.codec ? file.codec.toUpperCase() : file.metadata?.ext?.replace(/^\./, '').toUpperCase();
@@ -483,7 +484,7 @@ function buildStreamEntry(
     behaviorHints.notWebReady = true;
     behaviorHints.proxyHeaders = {
       request: {
-        Authorization: `Bearer ${config.apiKey}`,
+        Authorization: `Bearer ${accessToken}`,
       },
     };
   }
@@ -508,11 +509,12 @@ export async function handleStream(
   }
 
   const item = await client.getItem(itemId);
+  const accessToken = await client.getAccessToken();
   const audioFiles = [...(item.media?.audioFiles ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 
   const streams = audioFiles
     .filter((file) => Boolean(file.ino))
-    .map((file, idx) => buildStreamEntry(item, file, idx, audioFiles.length, client, config));
+    .map((file, idx) => buildStreamEntry(item, file, idx, audioFiles.length, client, config, accessToken));
 
   return { streams };
 }

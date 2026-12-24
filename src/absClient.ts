@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import type {
   AbsAuthorizeResponse,
   AbsLibrary,
   AbsLibraryFilterData,
   AbsLibraryItem,
   AbsLibraryItemsResponse,
+  AbsLoginResponse,
   AbsMediaProgress,
   AbsSearchResponse,
   ResolvedAddonConfig,
@@ -60,9 +62,58 @@ export class TtlCache {
   }
 }
 
+export interface StoredTokenSession {
+  accessToken: string;
+  refreshToken?: string | null;
+}
+
+/**
+ * In-memory token store with single-flight deduplication so concurrent requests
+ * never spam Audiobookshelf's /login or /auth/refresh rate limits.
+ */
+export class AbsTokenStore {
+  private readonly sessions = new Map<string, StoredTokenSession>();
+  private readonly inFlight = new Map<string, Promise<StoredTokenSession>>();
+
+  get(key: string): StoredTokenSession | undefined {
+    return this.sessions.get(key);
+  }
+
+  set(key: string, session: StoredTokenSession): void {
+    this.sessions.set(key, session);
+  }
+
+  delete(key: string): void {
+    this.sessions.delete(key);
+  }
+
+  async runSingleFlight(key: string, fn: () => Promise<StoredTokenSession>): Promise<StoredTokenSession> {
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+    const promise = fn()
+      .then((session) => {
+        this.sessions.set(key, session);
+        return session;
+      })
+      .finally(() => {
+        this.inFlight.delete(key);
+      });
+    this.inFlight.set(key, promise);
+    return promise;
+  }
+
+  clear(): void {
+    this.sessions.clear();
+    this.inFlight.clear();
+  }
+}
+
 export interface AbsClientOptions {
   fetchImpl?: typeof fetch;
   cache?: TtlCache;
+  tokenStore?: AbsTokenStore;
   timeoutMs?: number;
 }
 
@@ -75,23 +126,139 @@ export function encodeAbsFilter(group: 'genres' | 'authors' | 'series' | 'progre
   return `${group}.${encodeURIComponent(b64)}`;
 }
 
+function hashSecret(input: string): string {
+  return crypto.createHash('sha256').update(input).digest('base64url').slice(0, 16);
+}
+
 export class AudiobookshelfClient {
   private readonly config: ResolvedAddonConfig;
   private readonly fetchImpl: typeof fetch;
   private readonly cache: TtlCache;
+  private readonly tokenStore: AbsTokenStore;
   private readonly timeoutMs: number;
 
   constructor(config: ResolvedAddonConfig, options: AbsClientOptions = {}) {
     this.config = config;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.cache = options.cache ?? new TtlCache(60);
+    this.tokenStore = options.tokenStore ?? new AbsTokenStore();
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
+  private get sessionKey(): string {
+    const identity = this.config.apiKey
+      ? `key:${hashSecret(this.config.apiKey)}`
+      : `user:${this.config.username ?? ''}:${hashSecret(this.config.password ?? '')}`;
+    return `${this.config.absUrl}|${identity}`;
+  }
+
   private cacheKey(path: string): string {
-    // Key by server URL + first/last chars of token hash to avoid cross-user leaks while keeping keys compact
-    const keyFingerprint = Buffer.from(this.config.apiKey).toString('base64url').slice(0, 16);
-    return `${this.config.absUrl}|${keyFingerprint}|${path}`;
+    return `${this.sessionKey}|${path}`;
+  }
+
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new AbsApiError(`Audiobookshelf request timed out after ${this.timeoutMs}ms`, 504);
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new AbsApiError(`Failed to reach Audiobookshelf server: ${message}`, 502);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async performLogin(): Promise<{ session: StoredTokenSession; payload: AbsLoginResponse }> {
+    const response = await this.fetchWithTimeout(`${this.config.absUrl}/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-return-tokens': 'true',
+      },
+      body: JSON.stringify({
+        username: this.config.username,
+        password: this.config.password,
+      }),
+    });
+
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => '');
+      const detail = bodyText.trim().slice(0, 200);
+      const message =
+        response.status === 401
+          ? 'Invalid Audiobookshelf username or password.'
+          : `Audiobookshelf login failed (${response.status} ${response.statusText})${detail ? `: ${detail}` : ''}`;
+      throw new AbsApiError(message, response.status);
+    }
+
+    const payload = (await response.json()) as AbsLoginResponse;
+    const accessToken = payload.user?.accessToken || payload.user?.token;
+    if (!accessToken) {
+      throw new AbsApiError('Audiobookshelf login succeeded but did not return an access token.', 502);
+    }
+
+    const session: StoredTokenSession = {
+      accessToken,
+      refreshToken: payload.user?.refreshToken ?? null,
+    };
+    return { session, payload };
+  }
+
+  private async performRefresh(refreshToken: string): Promise<StoredTokenSession | null> {
+    const response = await this.fetchWithTimeout(`${this.config.absUrl}/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'x-refresh-token': refreshToken,
+      },
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = (await response.json()) as AbsLoginResponse;
+    const accessToken = payload.user?.accessToken || payload.user?.token;
+    if (!accessToken) {
+      return null;
+    }
+
+    return {
+      accessToken,
+      refreshToken: payload.user?.refreshToken ?? refreshToken,
+    };
+  }
+
+  /**
+   * Resolves a valid Bearer access token (either static API key or cached/refreshed login token).
+   */
+  async getAccessToken(forceRefresh = false): Promise<string> {
+    if (this.config.apiKey) {
+      return this.config.apiKey;
+    }
+
+    const existing = this.tokenStore.get(this.sessionKey);
+    if (existing && !forceRefresh) {
+      return existing.accessToken;
+    }
+
+    const session = await this.tokenStore.runSingleFlight(this.sessionKey, async () => {
+      if (forceRefresh && existing?.refreshToken) {
+        const refreshed = await this.performRefresh(existing.refreshToken);
+        if (refreshed) {
+          return refreshed;
+        }
+      }
+      const { session: loggedIn } = await this.performLogin();
+      return loggedIn;
+    });
+
+    return session.accessToken;
   }
 
   private async request<T>(
@@ -109,51 +276,51 @@ export class AudiobookshelfClient {
       }
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-
-    try {
-      const response = await this.fetchImpl(`${this.config.absUrl}${path}`, {
+    const sendOnce = async (token: string) =>
+      this.fetchWithTimeout(`${this.config.absUrl}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${this.config.apiKey}`,
+          Authorization: `Bearer ${token}`,
           Accept: 'application/json',
         },
-        signal: controller.signal,
       });
 
-      if (!response.ok) {
-        const bodyText = await response.text().catch(() => '');
-        const detail = bodyText.trim().slice(0, 200);
-        throw new AbsApiError(
-          `Audiobookshelf request failed (${response.status} ${response.statusText})${detail ? `: ${detail}` : ''}`,
-          response.status,
-        );
-      }
+    let token = await this.getAccessToken(false);
+    let response = await sendOnce(token);
 
-      const data = (await response.json()) as T;
-      if (cacheable) {
-        this.cache.set(cKey, data);
-      }
-      return data;
-    } catch (error) {
-      if (error instanceof AbsApiError) {
-        throw error;
-      }
-      if (error instanceof Error && error.name === 'AbortError') {
-        throw new AbsApiError(`Audiobookshelf request timed out after ${this.timeoutMs}ms`, 504);
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      throw new AbsApiError(`Failed to reach Audiobookshelf server: ${message}`, 502);
-    } finally {
-      clearTimeout(timer);
+    // For username/password sessions, retry once after refreshing/re-logging in on 401
+    if (response.status === 401 && !this.config.apiKey) {
+      token = await this.getAccessToken(true);
+      response = await sendOnce(token);
     }
+
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => '');
+      const detail = bodyText.trim().slice(0, 200);
+      throw new AbsApiError(
+        `Audiobookshelf request failed (${response.status} ${response.statusText})${detail ? `: ${detail}` : ''}`,
+        response.status,
+      );
+    }
+
+    const data = (await response.json()) as T;
+    if (cacheable) {
+      this.cache.set(cKey, data);
+    }
+    return data;
   }
 
   /**
-   * Verifies credentials against Audiobookshelf via POST /api/authorize.
+   * Verifies credentials against Audiobookshelf:
+   * - API key mode: POST /api/authorize
+   * - Username/password mode: POST /login (and caches the resulting session tokens)
    */
   async authorize(): Promise<AbsAuthorizeResponse> {
+    if (!this.config.apiKey) {
+      const { session, payload } = await this.performLogin();
+      this.tokenStore.set(this.sessionKey, session);
+      return payload;
+    }
     return this.request<AbsAuthorizeResponse>('/api/authorize', { method: 'POST' });
   }
 
@@ -302,10 +469,10 @@ export class AudiobookshelfClient {
   /**
    * Builds a direct audio file stream URL for an audio file inode.
    */
-  buildAudioFileUrl(itemId: string, fileIno: string): string {
+  buildAudioFileUrl(itemId: string, fileIno: string, accessToken: string): string {
     const base = `${this.config.absUrl}/api/items/${encodeURIComponent(itemId)}/file/${encodeURIComponent(fileIno)}`;
     if (this.config.streamAuthMode === 'query') {
-      return `${base}?token=${encodeURIComponent(this.config.apiKey)}`;
+      return `${base}?token=${encodeURIComponent(accessToken)}`;
     }
     return base;
   }

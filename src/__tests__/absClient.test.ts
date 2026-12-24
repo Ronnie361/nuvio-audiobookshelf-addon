@@ -61,13 +61,75 @@ describe('AudiobookshelfClient', () => {
 
   it('builds direct audio URLs according to streamAuthMode', () => {
     const headerClient = new AudiobookshelfClient({ ...baseConfig, streamAuthMode: 'header' });
-    expect(headerClient.buildAudioFileUrl('li_1', '9876543210123456')).toBe(
+    expect(headerClient.buildAudioFileUrl('li_1', '9876543210123456', 'test-token-123')).toBe(
       'https://abs.example.com/api/items/li_1/file/9876543210123456',
     );
 
     const queryClient = new AudiobookshelfClient({ ...baseConfig, streamAuthMode: 'query' });
-    expect(queryClient.buildAudioFileUrl('li_1', '9876543210123456')).toBe(
+    expect(queryClient.buildAudioFileUrl('li_1', '9876543210123456', 'test-token-123')).toBe(
       'https://abs.example.com/api/items/li_1/file/9876543210123456?token=test-token-123',
     );
+  });
+
+  it('logs in with username/password and refreshes expired access tokens via /auth/refresh', async () => {
+    let librariesAttempts = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+
+      if (url.pathname === '/login') {
+        expect(headers['x-return-tokens']).toBe('true');
+        return jsonResponse({
+          user: {
+            id: 'u_1',
+            username: 'alice',
+            accessToken: 'access-v1',
+            refreshToken: 'refresh-v1',
+          },
+        });
+      }
+
+      if (url.pathname === '/auth/refresh') {
+        expect(headers['x-refresh-token']).toBe('refresh-v1');
+        return jsonResponse({
+          user: {
+            id: 'u_1',
+            username: 'alice',
+            accessToken: 'access-v2',
+            refreshToken: 'refresh-v2',
+          },
+        });
+      }
+
+      if (url.pathname === '/api/libraries') {
+        librariesAttempts++;
+        if (headers.Authorization === 'Bearer access-v1') {
+          return new Response('Token expired', { status: 401 });
+        }
+        expect(headers.Authorization).toBe('Bearer access-v2');
+        return jsonResponse({
+          libraries: [{ id: 'lib_1', name: 'My Books', mediaType: 'book' }],
+        });
+      }
+
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const client = new AudiobookshelfClient(
+      {
+        absUrl: 'https://abs.example.com',
+        username: 'alice',
+        password: 'pw',
+        libraryIds: [],
+        includeContinueListening: true,
+        streamAuthMode: 'header',
+      },
+      { fetchImpl: fetchMock, cache: new TtlCache(0) },
+    );
+
+    const libs = await client.getBookLibraries();
+    expect(libs).toHaveLength(1);
+    expect(librariesAttempts).toBe(2);
+    expect(await client.getAccessToken()).toBe('access-v2');
   });
 });

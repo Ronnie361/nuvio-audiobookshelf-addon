@@ -4,29 +4,31 @@ A Node.js + TypeScript addon (Stremio Addon Protocol) that connects your self-ho
 
 ## Features
 
+- **Simple Login — No API Key Required**: Connect using just your **Audiobookshelf URL + username & password** (with automatic `/login` & `/auth/refresh` token management), or optionally use an API key.
 - **Continue Listening Home Catalog**: Surfaces your in-progress audiobooks directly on Nuvio's Home screen with completion percentage and time remaining.
 - **Audiobook Library Catalogs**: Automatically exposes every accessible Audiobookshelf book library with cover art (`posterShape: "square"`), pagination, and rich metadata (author, narrator, series, runtime, synopsis, and chapter preview).
 - **Search, Genre & Author Filtering**: Search across your books via Nuvio Search, or filter libraries by **Genre** or **Author** (`Author: <Name>`) in Discover.
 - **Direct Audio Streaming**: Streams audio files directly from Audiobookshelf via `/api/items/:id/file/:ino` with full HTTP Range seeking support. Supports `Authorization: Bearer` headers via `behaviorHints.proxyHeaders` (recommended for Nuvio) or `?token=` query fallback.
 - **Flexible Configuration**:
-  - **Web UI (`/configure`)**: Enter your Audiobookshelf URL & API key, test the connection, pick specific libraries, and copy your personalized `manifest.json` URL.
-  - **Single-user `.env` mode**: Set `ABS_URL` and `ABS_API_KEY` in `.env` or Docker Compose and install `/manifest.json` directly.
+  - **Web UI (`/configure`)**: Enter your Audiobookshelf URL & username/password (or API key), sign in to pick specific libraries, and copy your personalized `manifest.json` URL.
+  - **Single-user `.env` mode**: Set `ABS_URL`, `ABS_USERNAME`, and `ABS_PASSWORD` (or `ABS_API_KEY`) in `.env` or Docker Compose and install `/manifest.json` directly with zero credentials in the URL.
 
 ## Self-Hosting with Docker
 
 ### Option A: Pull the pre-built image (GHCR)
-
-Once published by GitHub Actions, run directly with Docker Compose or `docker run`:
 
 ```bash
 docker run -d \
   --name nuvio-audiobookshelf-addon \
   --restart unless-stopped \
   -p 7000:7000 \
+  -e ABS_URL=https://abs.yourdomain.com \
+  -e ABS_USERNAME=your_username \
+  -e ABS_PASSWORD=your_password \
   ghcr.io/ronnie361/nuvio-audiobookshelf-addon:latest
 ```
 
-To pre-configure a single default Audiobookshelf instance via environment variables, add `-e ABS_URL=https://abs.yourdomain.com -e ABS_API_KEY=your_api_key`.
+*(Omit `ABS_URL` / `ABS_USERNAME` / `ABS_PASSWORD` if you prefer configuring per-user via `/configure`.)*
 
 ### Option B: Build & run locally with Docker Compose
 
@@ -34,7 +36,7 @@ To pre-configure a single default Audiobookshelf instance via environment variab
 git clone https://github.com/Ronnie361/nuvio-audiobookshelf-addon.git
 cd nuvio-audiobookshelf-addon
 cp .env.example .env
-# Optional: fill in ABS_URL and ABS_API_KEY in .env for default /manifest.json
+# Optional: fill in ABS_URL, ABS_USERNAME, and ABS_PASSWORD in .env
 docker compose up -d --build
 ```
 
@@ -48,10 +50,9 @@ npm run dev
 
 ## Installing in Nuvio
 
-1. Create an API key in Audiobookshelf under **Settings → Users → API Keys**.
-2. Open your addon's `/configure` page (e.g., `https://abs-addon.yourdomain.com/configure`), test your connection, and copy the generated `manifest.json` URL.
-   *(If you configured `ABS_URL` and `ABS_API_KEY` via `.env`, you can also use `https://abs-addon.yourdomain.com/manifest.json` directly.)*
-3. In **Nuvio**, go to **Settings → Addons → Add Addon**, paste the manifest URL, and select **Install Addon**.
+1. Open your addon's `/configure` page (e.g., `https://abs-addon.yourdomain.com/configure`), enter your Audiobookshelf URL + username & password (or API key), click **Sign In & Load Libraries**, and copy the generated `manifest.json` URL.
+   *(If you configured credentials in `.env`, you can install `https://abs-addon.yourdomain.com/manifest.json` directly.)*
+2. In **Nuvio**, go to **Settings → Addons → Add Addon**, paste the manifest URL, and select **Install Addon**.
 
 > **Note:** Nuvio requires `https://` for remote addon URLs. Put this container behind a reverse proxy (Caddy, Nginx, Traefik, or Cloudflare Tunnel) so your phone/TV can reach it over HTTPS.
 
@@ -62,7 +63,9 @@ npm run dev
 | `PORT` | `7000` | Port to listen on |
 | `HOST` | `0.0.0.0` | Bind address |
 | `ABS_URL` | *(empty)* | Optional default Audiobookshelf server URL |
-| `ABS_API_KEY` | *(empty)* | Optional default Audiobookshelf API key |
+| `ABS_USERNAME` | *(empty)* | Optional default Audiobookshelf username |
+| `ABS_PASSWORD` | *(empty)* | Optional default Audiobookshelf password |
+| `ABS_API_KEY` | *(empty)* | Optional API key alternative to username/password |
 | `ABS_LIBRARY_IDS` | *(empty)* | Optional comma-separated list of book library IDs to include |
 | `ABS_INCLUDE_CONTINUE_LISTENING` | `true` | Include the Continue Listening catalog |
 | `ABS_STREAM_AUTH_MODE` | `header` | `header` (`proxyHeaders` Bearer token) or `query` (`?token=`) |

@@ -3,8 +3,12 @@ export type StreamAuthMode = 'header' | 'query';
 export interface AddonUserConfig {
   /** Base URL of the Audiobookshelf server (e.g. https://abs.example.com) */
   absUrl: string;
-  /** Audiobookshelf API key / token */
-  apiKey: string;
+  /** Audiobookshelf API key / token (optional if username + password provided) */
+  apiKey?: string;
+  /** Audiobookshelf username (optional if apiKey provided) */
+  username?: string;
+  /** Audiobookshelf password (optional if apiKey provided) */
+  password?: string;
   /** Optional subset of book library IDs to include; empty = all accessible book libraries */
   libraryIds?: string[];
   /** Whether to include the "Continue Listening" Home catalog (default: true) */
@@ -15,7 +19,9 @@ export interface AddonUserConfig {
 
 export interface ResolvedAddonConfig {
   absUrl: string;
-  apiKey: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
   libraryIds: string[];
   includeContinueListening: boolean;
   streamAuthMode: StreamAuthMode;
@@ -175,11 +181,16 @@ export interface AbsAuthorizeResponse {
     id: string;
     username: string;
     type?: string;
+    token?: string;
+    accessToken?: string;
+    refreshToken?: string | null;
   };
   serverSettings?: {
     version?: string;
   };
 }
+
+export type AbsLoginResponse = AbsAuthorizeResponse;
 
 // --- Nuvio / Stremio Addon Protocol types ---
 

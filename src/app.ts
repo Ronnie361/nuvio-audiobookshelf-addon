@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { AbsApiError, AudiobookshelfClient, TtlCache } from './absClient.js';
+import { AbsApiError, AbsTokenStore, AudiobookshelfClient, TtlCache } from './absClient.js';
 import {
   ADDON_TYPE,
   buildManifest,
@@ -39,6 +39,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
   const defaultConfig = options.defaultConfig !== undefined ? options.defaultConfig : loadEnvDefaultConfig();
   const cache = new TtlCache(options.cacheTtlSeconds ?? Number(process.env.CACHE_TTL_SECONDS || 60));
+  const tokenStore = new AbsTokenStore();
 
   app.disable('x-powered-by');
   app.set('trust proxy', true);
@@ -60,6 +61,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     new AudiobookshelfClient(config, {
       fetchImpl: options.fetchImpl,
       cache,
+      tokenStore,
     });
 
   // Healthcheck
@@ -111,13 +113,17 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const config = normalizeConfig({
         absUrl: String(body.absUrl ?? ''),
-        apiKey: String(body.apiKey ?? ''),
+        apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+        username: typeof body.username === 'string' ? body.username : undefined,
+        password: typeof body.password === 'string' ? body.password : undefined,
       });
       const client = makeClient(config);
-      const [auth, libraries] = await Promise.all([client.authorize(), client.getBookLibraries()]);
+      // Authenticate first so username/password login caches the access token before listing libraries
+      const auth = await client.authorize();
+      const libraries = await client.getBookLibraries();
       res.json({
         ok: true,
-        username: auth.user?.username ?? 'Connected',
+        username: auth.user?.username ?? config.username ?? 'Connected',
         serverVersion: auth.serverSettings?.version ?? null,
         libraries: libraries.map((lib) => ({
           id: lib.id,
@@ -135,7 +141,9 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const token = encodeConfig({
         absUrl: String(body.absUrl ?? ''),
-        apiKey: String(body.apiKey ?? ''),
+        apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+        username: typeof body.username === 'string' ? body.username : undefined,
+        password: typeof body.password === 'string' ? body.password : undefined,
         libraryIds: Array.isArray(body.libraryIds) ? body.libraryIds.map(String) : undefined,
         includeContinueListening:
           typeof body.includeContinueListening === 'boolean' ? body.includeContinueListening : true,

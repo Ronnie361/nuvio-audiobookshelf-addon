@@ -9,9 +9,12 @@ services:
     environment:
       PORT: 7000
       HOST: 0.0.0.0
-      # Optional: pre-configure a default Audiobookshelf instance.
+      # Optional: pre-configure a default Audiobookshelf instance using
+      # EITHER ABS_USERNAME + ABS_PASSWORD or ABS_API_KEY.
       # Leave blank to configure per-user at http://<host>:7000/configure
       ABS_URL: ${ABS_URL:-}
+      ABS_USERNAME: ${ABS_USERNAME:-}
+      ABS_PASSWORD: ${ABS_PASSWORD:-}
       ABS_API_KEY: ${ABS_API_KEY:-}
       ABS_LIBRARY_IDS: ${ABS_LIBRARY_IDS:-}
       ABS_INCLUDE_CONTINUE_LISTENING: ${ABS_INCLUDE_CONTINUE_LISTENING:-true}
