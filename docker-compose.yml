@@ -1,0 +1,19 @@
+services:
+  nuvio-audiobookshelf:
+    image: ghcr.io/ronnie361/nuvio-audiobookshelf-addon:latest
+    build: .
+    container_name: nuvio-audiobookshelf-addon
+    restart: unless-stopped
+    ports:
+      - "${PORT:-7000}:7000"
+    environment:
+      PORT: 7000
+      HOST: 0.0.0.0
+      # Optional: pre-configure a default Audiobookshelf instance.
+      # Leave blank to configure per-user at http://<host>:7000/configure
+      ABS_URL: ${ABS_URL:-}
+      ABS_API_KEY: ${ABS_API_KEY:-}
+      ABS_LIBRARY_IDS: ${ABS_LIBRARY_IDS:-}
+      ABS_INCLUDE_CONTINUE_LISTENING: ${ABS_INCLUDE_CONTINUE_LISTENING:-true}
+      ABS_STREAM_AUTH_MODE: ${ABS_STREAM_AUTH_MODE:-header}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-60}

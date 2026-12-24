@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Audiobookshelf for Nuvio — Configure</title>
+    <style>
+      :root {
+        --bg: #0c0d10;
+        --surface: #15171e;
+        --surface-2: #1c1f29;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-focus: rgba(245, 158, 11, 0.65);
+        --text: #f4f4f6;
+        --muted: #9ca3af;
+        --accent: #f59e0b;
+        --accent-hover: #fbbf24;
+        --accent-soft: rgba(245, 158, 11, 0.14);
+        --success: #22c55e;
+        --success-soft: rgba(34, 197, 94, 0.13);
+        --error: #f87171;
+        --error-soft: rgba(248, 113, 113, 0.13);
+        --radius: 14px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+        background:
+          radial-gradient(circle at 18% 0%, rgba(180, 123, 57, 0.18), transparent 45%),
+          radial-gradient(circle at 85% 15%, rgba(245, 158, 11, 0.08), transparent 40%),
+          var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        padding: 32px 16px 64px;
+      }
+
+      .container {
+        max-width: 640px;
+        margin: 0 auto;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+
+      .logo {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        flex-shrink: 0;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 0.93rem;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 24px;
+        margin-bottom: 18px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+      }
+
+      .banner {
+        display: none;
+        padding: 14px 16px;
+        border-radius: 12px;
+        margin-bottom: 18px;
+        font-size: 0.9rem;
+        border: 1px solid transparent;
+      }
+
+      .banner.show {
+        display: block;
+      }
+
+      .banner.info {
+        background: var(--accent-soft);
+        border-color: rgba(245, 158, 11, 0.3);
+        color: #fde68a;
+      }
+
+      .banner.success {
+        background: var(--success-soft);
+        border-color: rgba(34, 197, 94, 0.3);
+        color: #bbf7d0;
+      }
+
+      .banner.error {
+        background: var(--error-soft);
+        border-color: rgba(248, 113, 113, 0.35);
+        color: #fecaca;
+      }
+
+      .field {
+        margin-bottom: 18px;
+      }
+
+      .field:last-child {
+        margin-bottom: 0;
+      }
+
+      label {
+        display: block;
+        font-size: 0.87rem;
+        font-weight: 600;
+        margin-bottom: 7px;
+      }
+
+      .hint {
+        font-size: 0.8rem;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+
+      input[type='url'],
+      input[type='text'],
+      input[type='password'],
+      select {
+        width: 100%;
+        padding: 11px 13px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 0.94rem;
+        outline: none;
+        transition: border-color 0.15s ease;
+      }
+
+      input:focus,
+      select:focus {
+        border-color: var(--border-focus);
+      }
+
+      .input-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .input-row input {
+        flex: 1;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 16px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font-size: 0.92rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #161107;
+        width: 100%;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        background: var(--surface-2);
+        border-color: var(--border);
+        color: var(--text);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+
+      .toggle-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        cursor: pointer;
+      }
+
+      .toggle-row input {
+        margin-top: 3px;
+        accent-color: var(--accent);
+        width: 16px;
+        height: 16px;
+      }
+
+      .toggle-title {
+        font-weight: 600;
+        font-size: 0.9rem;
+      }
+
+      .toggle-desc {
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+
+      .libraries-box {
+        display: none;
+        margin-top: 12px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+      }
+
+      .libraries-box.show {
+        display: block;
+      }
+
+      .library-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        font-size: 0.9rem;
+      }
+
+      .library-item input {
+        accent-color: var(--accent);
+        width: 16px;
+        height: 16px;
+      }
+
+      .result-card {
+        display: none;
+      }
+
+      .result-card.show {
+        display: block;
+      }
+
+      .url-box {
+        width: 100%;
+        padding: 11px 13px;
+        border-radius: 10px;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        background: #0d0f14;
+        color: #fde68a;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.82rem;
+        word-break: break-all;
+        margin-bottom: 12px;
+      }
+
+      .actions-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .actions-row .btn {
+        flex: 1;
+        min-width: 160px;
+      }
+
+      ol.steps {
+        margin: 14px 0 0;
+        padding-left: 20px;
+        color: var(--muted);
+        font-size: 0.86rem;
+      }
+
+      ol.steps li {
+        margin-bottom: 6px;
+      }
+
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        padding: 1px 6px;
+        border-radius: 6px;
+        font-size: 0.84em;
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <img class="logo" src="/logo.svg" alt="Audiobookshelf Nuvio Addon logo" />
+        <div>
+          <h1>Audiobookshelf for Nuvio</h1>
+          <p class="subtitle">Browse, search, and stream your Audiobookshelf libraries directly in Nuvio.</p>
+        </div>
+      </header>
+
+      <div id="envBanner" class="banner info">
+        <strong>Default server configured via <code>.env</code></strong>
+        (<span id="envAbsUrl"></span>). You can install the default manifest directly or generate a custom
+        per-user URL below.
+        <div style="margin-top: 10px">
+          <button type="button" id="copyDefaultBtn" class="btn btn-secondary" style="padding: 7px 12px; font-size: 0.84rem">
+            Copy Default Manifest URL
+          </button>
+        </div>
+      </div>
+
+      <section class="card">
+        <form id="configForm">
+          <div class="field">
+            <label for="absUrl">Audiobookshelf Server URL</label>
+            <input
+              id="absUrl"
+              name="absUrl"
+              type="url"
+              placeholder="https://abs.yourdomain.com"
+              autocomplete="url"
+              required
+            />
+            <div class="hint">
+              Include protocol and port if needed (e.g. <code>https://abs.example.com</code> or
+              <code>http://192.168.1.50:13378</code>). Nuvio requires HTTPS for remote addons.
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="apiKey">Audiobookshelf API Key</label>
+            <div class="input-row">
+              <input
+                id="apiKey"
+                name="apiKey"
+                type="password"
+                placeholder="Paste your Audiobookshelf API key"
+                autocomplete="off"
+                required
+              />
+              <button type="button" id="toggleKeyBtn" class="btn btn-secondary">Show</button>
+            </div>
+            <div class="hint">
+              Create one in Audiobookshelf under <strong>Settings → Users → API Keys</strong>.
+            </div>
+          </div>
+
+          <div class="field">
+            <button type="button" id="testBtn" class="btn btn-secondary" style="width: 100%">
+              Test Connection &amp; Load Libraries
+            </button>
+            <div id="testBanner" class="banner" style="margin-top: 12px; margin-bottom: 0"></div>
+            <div id="librariesBox" class="libraries-box">
+              <div style="font-size: 0.84rem; font-weight: 600; margin-bottom: 6px">
+                Book Libraries to Include
+              </div>
+              <div id="librariesList"></div>
+              <div class="hint">Leave all checked to expose every accessible audiobook library.</div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="toggle-row" for="includeContinueListening">
+              <input id="includeContinueListening" type="checkbox" checked />
+              <span>
+                <span class="toggle-title">Include "Continue Listening" Home Catalog</span><br />
+                <span class="toggle-desc">
+                  Shows your in-progress audiobooks from Audiobookshelf right on Nuvio's Home screen.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="streamAuthMode">Stream Authentication Mode</label>
+            <select id="streamAuthMode" name="streamAuthMode">
+              <option value="header">Authorization Header (Recommended for Nuvio)</option>
+              <option value="query">URL Query Token (?token=... — compatibility fallback)</option>
+            </select>
+            <div class="hint">
+              Header mode uses <code>behaviorHints.proxyHeaders</code> so your token stays out of playback URLs.
+            </div>
+          </div>
+
+          <div class="field" style="margin-top: 22px">
+            <button type="submit" id="generateBtn" class="btn btn-primary">
+              Generate Nuvio Manifest URL
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section id="resultCard" class="card result-card">
+        <div style="font-weight: 700; font-size: 1.02rem; margin-bottom: 10px">Your Addon Manifest URL</div>
+        <div id="manifestUrlBox" class="url-box"></div>
+        <div class="actions-row">
+          <button type="button" id="copyManifestBtn" class="btn btn-primary">Copy Manifest URL</button>
+          <a id="openManifestLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer" style="text-decoration: none">
+            Inspect manifest.json
+          </a>
+        </div>
+        <ol class="steps">
+          <li>Open <strong>Nuvio</strong> and go to <strong>Settings → Addons</strong>.</li>
+          <li>Select <strong>Add Addon</strong> and paste the manifest URL above.</li>
+          <li>Tap <strong>Install Addon</strong> — your audiobook libraries and Continue Listening row will appear immediately.</li>
+        </ol>
+      </section>
+    </main>
+
+    <script>
+      const absUrlInput = document.getElementById('absUrl');
+      const apiKeyInput = document.getElementById('apiKey');
+      const toggleKeyBtn = document.getElementById('toggleKeyBtn');
+      const testBtn = document.getElementById('testBtn');
+      const testBanner = document.getElementById('testBanner');
+      const librariesBox = document.getElementById('librariesBox');
+      const librariesList = document.getElementById('librariesList');
+      const includeContinueListening = document.getElementById('includeContinueListening');
+      const streamAuthMode = document.getElementById('streamAuthMode');
+      const configForm = document.getElementById('configForm');
+      const resultCard = document.getElementById('resultCard');
+      const manifestUrlBox = document.getElementById('manifestUrlBox');
+      const copyManifestBtn = document.getElementById('copyManifestBtn');
+      const openManifestLink = document.getElementById('openManifestLink');
+      const envBanner = document.getElementById('envBanner');
+      const envAbsUrl = document.getElementById('envAbsUrl');
+      const copyDefaultBtn = document.getElementById('copyDefaultBtn');
+
+      let loadedLibraries = [];
+      let preselectedLibraryIds = null;
+
+      function showBanner(el, type, text) {
+        el.className = `banner show ${type}`;
+        el.textContent = text;
+      }
+
+      function hideBanner(el) {
+        el.className = 'banner';
+        el.textContent = '';
+      }
+
+      async function copyText(text, button, defaultLabel) {
+        try {
+          await navigator.clipboard.writeText(text);
+          button.textContent = 'Copied!';
+          setTimeout(() => {
+            button.textContent = defaultLabel;
+          }, 1800);
+        } catch {
+          window.prompt('Copy this URL:', text);
+        }
+      }
+
+      toggleKeyBtn.addEventListener('click', () => {
+        const hidden = apiKeyInput.type === 'password';
+        apiKeyInput.type = hidden ? 'text' : 'password';
+        toggleKeyBtn.textContent = hidden ? 'Hide' : 'Show';
+      });
+
+      // Check if .env default config is active
+      fetch('/api/status')
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.defaultConfigured) {
+            envAbsUrl.textContent = data.defaultAbsUrl;
+            envBanner.classList.add('show');
+          }
+        })
+        .catch(() => {});
+
+      copyDefaultBtn.addEventListener('click', () => {
+        const defaultUrl = `${window.location.origin}/manifest.json`;
+        copyText(defaultUrl, copyDefaultBtn, 'Copy Default Manifest URL');
+      });
+
+      // Pre-fill form if opened via /:config/configure
+      (function hydrateFromPath() {
+        const match = window.location.pathname.match(/^\/([^/]+)\/configure\/?$/);
+        if (!match) return;
+        try {
+          const b64 = match[1].replace(/-/g, '+').replace(/_/g, '/');
+          const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+          const parsed = JSON.parse(atob(padded));
+          if (parsed.u || parsed.absUrl) absUrlInput.value = parsed.u || parsed.absUrl;
+          if (parsed.k || parsed.apiKey) apiKeyInput.value = parsed.k || parsed.apiKey;
+          if (typeof parsed.c === 'boolean') includeContinueListening.checked = parsed.c;
+          if (parsed.a === 'query' || parsed.streamAuthMode === 'query') streamAuthMode.value = 'query';
+          if (Array.isArray(parsed.l)) preselectedLibraryIds = new Set(parsed.l);
+        } catch {
+          // Ignore malformed path config
+        }
+      })();
+
+      function renderLibraries(libraries) {
+        loadedLibraries = libraries;
+        librariesList.innerHTML = '';
+        if (!libraries.length) {
+          librariesBox.classList.remove('show');
+          return;
+        }
+        for (const lib of libraries) {
+          const label = document.createElement('label');
+          label.className = 'library-item';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.value = lib.id;
+          cb.checked = preselectedLibraryIds ? preselectedLibraryIds.has(lib.id) : true;
+          const span = document.createElement('span');
+          span.textContent = lib.name;
+          label.appendChild(cb);
+          label.appendChild(span);
+          librariesList.appendChild(label);
+        }
+        librariesBox.classList.add('show');
+      }
+
+      testBtn.addEventListener('click', async () => {
+        hideBanner(testBanner);
+        testBtn.disabled = true;
+        testBtn.textContent = 'Connecting…';
+        try {
+          const res = await fetch('/api/test-connection', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              absUrl: absUrlInput.value.trim(),
+              apiKey: apiKeyInput.value.trim(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || `Connection failed (${res.status})`);
+          }
+          const versionSuffix = data.serverVersion ? ` (ABS v${data.serverVersion})` : '';
+          showBanner(
+            testBanner,
+            'success',
+            `Connected as ${data.username}${versionSuffix}. Found ${data.libraries.length} audiobook ${data.libraries.length === 1 ? 'library' : 'libraries'}.`,
+          );
+          renderLibraries(data.libraries);
+        } catch (err) {
+          showBanner(testBanner, 'error', err.message || 'Could not connect to Audiobookshelf.');
+          librariesBox.classList.remove('show');
+        } finally {
+          testBtn.disabled = false;
+          testBtn.textContent = 'Test Connection & Load Libraries';
+        }
+      });
+
+      configForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideBanner(testBanner);
+
+        let selectedLibraryIds;
+        if (loadedLibraries.length > 0) {
+          const checked = Array.from(librariesList.querySelectorAll('input[type="checkbox"]:checked')).map(
+            (el) => el.value,
+          );
+          if (checked.length === 0) {
+            showBanner(testBanner, 'error', 'Select at least one audiobook library.');
+            return;
+          }
+          // Only encode libraryIds when user picked a strict subset
+          if (checked.length < loadedLibraries.length) {
+            selectedLibraryIds = checked;
+          }
+        }
+
+        try {
+          const res = await fetch('/api/encode-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              absUrl: absUrlInput.value.trim(),
+              apiKey: apiKeyInput.value.trim(),
+              libraryIds: selectedLibraryIds,
+              includeContinueListening: includeContinueListening.checked,
+              streamAuthMode: streamAuthMode.value,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Invalid configuration.');
+          }
+          manifestUrlBox.textContent = data.manifestUrl;
+          openManifestLink.href = data.manifestUrl;
+          resultCard.classList.add('show');
+          resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (err) {
+          showBanner(testBanner, 'error', err.message || 'Could not generate manifest URL.');
+        }
+      });
+
+      copyManifestBtn.addEventListener('click', () => {
+        copyText(manifestUrlBox.textContent, copyManifestBtn, 'Copy Manifest URL');
+      });
+    </script>
+  </body>
+</html>

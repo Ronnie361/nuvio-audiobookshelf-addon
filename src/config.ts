@@ -1,0 +1,156 @@
+import type { AddonUserConfig, ResolvedAddonConfig, StreamAuthMode } from './types.js';
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+/**
+ * Normalizes an Audiobookshelf server URL: trims whitespace, validates http/https scheme,
+ * and removes any trailing slashes.
+ */
+export function normalizeAbsUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new ConfigError('Audiobookshelf server URL is required.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ConfigError(`Invalid Audiobookshelf server URL: "${trimmed}"`);
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ConfigError('Audiobookshelf server URL must start with http:// or https://.');
+  }
+
+  // Strip trailing slashes from pathname while preserving any reverse-proxy subpath (e.g. /audiobookshelf)
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
+}
+
+export function normalizeStreamAuthMode(value: unknown): StreamAuthMode {
+  return value === 'query' ? 'query' : 'header';
+}
+
+export function normalizeConfig(input: AddonUserConfig): ResolvedAddonConfig {
+  const absUrl = normalizeAbsUrl(input.absUrl ?? '');
+  const apiKey = (input.apiKey ?? '').trim();
+  if (!apiKey) {
+    throw new ConfigError('Audiobookshelf API key is required.');
+  }
+
+  const libraryIds = Array.isArray(input.libraryIds)
+    ? Array.from(new Set(input.libraryIds.map((id) => String(id).trim()).filter(Boolean)))
+    : [];
+
+  return {
+    absUrl,
+    apiKey,
+    libraryIds,
+    includeContinueListening: input.includeContinueListening !== false,
+    streamAuthMode: normalizeStreamAuthMode(input.streamAuthMode),
+  };
+}
+
+/**
+ * Encodes an AddonUserConfig into a URL-safe base64url token suitable for /:config/manifest.json.
+ */
+export function encodeConfig(input: AddonUserConfig): string {
+  const normalized = normalizeConfig(input);
+  const compact: Record<string, unknown> = {
+    u: normalized.absUrl,
+    k: normalized.apiKey,
+  };
+  if (normalized.libraryIds.length > 0) {
+    compact.l = normalized.libraryIds;
+  }
+  if (!normalized.includeContinueListening) {
+    compact.c = false;
+  }
+  if (normalized.streamAuthMode !== 'header') {
+    compact.a = normalized.streamAuthMode;
+  }
+  return Buffer.from(JSON.stringify(compact), 'utf8').toString('base64url');
+}
+
+/**
+ * Decodes a base64url config token from a request path.
+ * Supports both compact keys (u, k, l, c, a) and full property names.
+ */
+export function decodeConfig(token: string): ResolvedAddonConfig {
+  if (!token || typeof token !== 'string') {
+    throw new ConfigError('Missing configuration token.');
+  }
+
+  let parsed: unknown;
+  try {
+    const jsonText = Buffer.from(token, 'base64url').toString('utf8');
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new ConfigError('Malformed configuration token.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ConfigError('Invalid configuration payload.');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const absUrl = typeof record.u === 'string' ? record.u : typeof record.absUrl === 'string' ? record.absUrl : '';
+  const apiKey = typeof record.k === 'string' ? record.k : typeof record.apiKey === 'string' ? record.apiKey : '';
+  const rawLibraries = Array.isArray(record.l)
+    ? record.l
+    : Array.isArray(record.libraryIds)
+      ? record.libraryIds
+      : [];
+  const includeContinueListening =
+    typeof record.c === 'boolean'
+      ? record.c
+      : typeof record.includeContinueListening === 'boolean'
+        ? record.includeContinueListening
+        : true;
+  const streamAuthMode = normalizeStreamAuthMode(record.a ?? record.streamAuthMode);
+
+  return normalizeConfig({
+    absUrl,
+    apiKey,
+    libraryIds: rawLibraries.map(String),
+    includeContinueListening,
+    streamAuthMode,
+  });
+}
+
+/**
+ * Reads optional default configuration from environment variables.
+ * Returns null if ABS_URL or ABS_API_KEY is not configured.
+ */
+export function loadEnvDefaultConfig(env: NodeJS.ProcessEnv = process.env): ResolvedAddonConfig | null {
+  const absUrl = env.ABS_URL?.trim();
+  const apiKey = env.ABS_API_KEY?.trim();
+
+  if (!absUrl || !apiKey) {
+    return null;
+  }
+
+  const libraryIds = (env.ABS_LIBRARY_IDS ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  const includeContinueListening =
+    (env.ABS_INCLUDE_CONTINUE_LISTENING ?? 'true').trim().toLowerCase() !== 'false';
+
+  const streamAuthMode = normalizeStreamAuthMode(env.ABS_STREAM_AUTH_MODE?.trim().toLowerCase());
+
+  return normalizeConfig({
+    absUrl,
+    apiKey,
+    libraryIds,
+    includeContinueListening,
+    streamAuthMode,
+  });
+}
