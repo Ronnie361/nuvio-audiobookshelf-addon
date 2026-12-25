@@ -49,6 +49,16 @@ function sanitizeFilename(name: string): string {
   return name.replace(/["\\\r\n/]/g, '_').trim() || 'book';
 }
 
+function buildContentDisposition(disposition: 'inline' | 'attachment', filename: string): string {
+  const cleaned = sanitizeFilename(filename);
+  const asciiName = cleaned.replace(/[^\x20-\x7E]/g, '_').replace(/["\\;]/g, '_').trim() || 'book';
+  const encodedName = encodeURIComponent(cleaned).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+}
+
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
   const defaultConfig = options.defaultConfig !== undefined ? options.defaultConfig : loadEnvDefaultConfig();
@@ -411,11 +421,9 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
           : guessMimeType(filename, 'application/octet-stream');
 
       const inline = req.query.inline === '1' || req.query.inline === 'true';
+      const disposition = inline ? 'inline' : 'attachment';
       res.setHeader('Content-Type', mime);
-      res.setHeader(
-        'Content-Disposition',
-        `${inline ? 'inline' : 'attachment'}; filename="${filename}"`,
-      );
+      res.setHeader('Content-Disposition', buildContentDisposition(disposition, filename));
       res.setHeader('Content-Length', String(buffer.length));
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.send(buffer);

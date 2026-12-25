@@ -16,7 +16,7 @@ import type {
 } from './types.js';
 
 export const ADDON_ID = 'org.nuvio.audiobookshelf';
-export const ADDON_VERSION = '1.2.0';
+export const ADDON_VERSION = '1.2.1';
 export const ADDON_NAME = 'Audiobookshelf';
 export const ADDON_TYPE = 'audiobook';
 export const EBOOK_TYPE = 'ebook';

@@ -736,9 +736,53 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
     expect(pageRes.status).toBe(200);
     expect(pageRes.headers['content-type']).toContain('image/png');
 
-    // Bearer-proxied download endpoint returns attachment with filename
+    // Bearer-proxied download endpoint returns attachment with ASCII fallback and RFC 5987 filename*
     const dlRes = await request(app).get(`/${token}/ebook/li_onepiece_1`);
     expect(dlRes.status).toBe(200);
-    expect(dlRes.headers['content-disposition']).toContain('attachment; filename="One Piece Vol 01.cbz"');
+    expect(dlRes.headers['content-disposition']).toBe(
+      'attachment; filename="One Piece Vol 01.cbz"; filename*=UTF-8\'\'One%20Piece%20Vol%2001.cbz',
+    );
+  });
+
+  it('safely encodes Unicode and punctuation ebook filenames in Content-Disposition (RFC 5987)', async () => {
+    const unicodeFilename = 'One Piece — Vol. 1 ‘Romance Dawn’ (ワンピース).cbz';
+    const unicodeBook: AbsLibraryItem = {
+      ...sampleManga,
+      id: 'li_unicode',
+      media: {
+        ...sampleManga.media,
+        ebookFile: {
+          ino: '7000000000000001',
+          ebookFormat: 'cbz',
+          metadata: { filename: unicodeFilename, size: 16 },
+        },
+      },
+    };
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/items/li_unicode') {
+        return new Response(JSON.stringify(unicodeBook), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.pathname === '/api/items/li_unicode/ebook') {
+        return new Response(new Uint8Array([80, 75, 5, 6]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/vnd.comicbook+zip' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const app = createApp({ defaultConfig: null, fetchImpl: mockFetch });
+    const token = encodeConfig({ absUrl: 'https://abs.example.com', apiKey: 'secret' });
+
+    const res = await request(app).get(`/${token}/ebook/li_unicode`);
+    expect(res.status).toBe(200);
+    const cd = res.headers['content-disposition'];
+    expect(cd).toContain('attachment; filename="One Piece _ Vol. 1 _Romance Dawn_ (_____).cbz"');
+    expect(cd).toContain(`filename*=UTF-8''${encodeURIComponent(unicodeFilename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`);
   });
 });
