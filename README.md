@@ -5,10 +5,14 @@ A Node.js + TypeScript addon (Stremio Addon Protocol) that connects your self-ho
 ## Features
 
 - **Simple Login — No API Key Required**: Connect using just your **Audiobookshelf URL + username & password** (with automatic `/login` & `/auth/refresh` token management), or optionally use an API key.
-- **Continue Listening Home Catalog**: Surfaces your in-progress audiobooks directly on Nuvio's Home screen with completion percentage and time remaining.
-- **Audiobook Library Catalogs**: Automatically exposes every accessible Audiobookshelf book library with cover art (`posterShape: "square"`), pagination, and rich metadata (author, narrator, series, runtime, synopsis, and chapter preview).
-- **Search, Genre & Author Filtering**: Search across your books via Nuvio Search, or filter libraries by **Genre** or **Author** (`Author: <Name>`) in Discover.
-- **Direct Audio Streaming**: Streams audio files directly from Audiobookshelf via `/api/items/:id/file/:ino` with full HTTP Range seeking support. Supports `Authorization: Bearer` headers via `behaviorHints.proxyHeaders` (recommended for Nuvio) or `?token=` query fallback.
+- **Continue Listening & Continue Reading**: Surfaces in-progress audiobooks and in-progress ebooks/comics/manga separately on Nuvio's Home screen.
+- **Separate Audiobook, Ebook, Comic & Manga Catalogs**:
+  - Automatically classifies your Audiobookshelf libraries into distinct Nuvio content types (`audiobook`, `ebook`, `comic`, and `manga`) with matching cover shapes (`square` for audiobooks, `poster` for ebooks/comics/manga).
+  - Splits mixed audiobook + ebook libraries into separate catalogs automatically.
+  - Supports **Search**, **Genre**, **Author**, and **Series** filtering (great for manga & comic series).
+- **Direct Audio Streaming & External E-Reader Links**:
+  - Streams audiobooks directly from Audiobookshelf (`/api/items/:id/file/:ino`) with HTTP Range seeking and `Authorization: Bearer` header support.
+  - Opens ebooks, comics, and manga (EPUB, PDF, CBZ, CBR) via Nuvio `externalUrl` links — either in **Audiobookshelf's built-in Web Reader** (with progress sync) or directly in your device's external reader app (ReadEra, Moon+ Reader, KOReader, Mihon, Kuro Reader, Apple Books, etc.).
 - **Flexible Configuration**:
   - **Web UI (`/configure`)**: Enter your Audiobookshelf URL & username/password (or API key), sign in to pick specific libraries, and copy your personalized `manifest.json` URL.
   - **Single-user `.env` mode**: Set `ABS_URL`, `ABS_USERNAME`, and `ABS_PASSWORD` (or `ABS_API_KEY`) in `.env` or Docker Compose and install `/manifest.json` directly with zero credentials in the URL.
@@ -67,7 +71,8 @@ npm run dev
 | `ABS_PASSWORD` | *(empty)* | Optional default Audiobookshelf password |
 | `ABS_API_KEY` | *(empty)* | Optional API key alternative to username/password |
 | `ABS_LIBRARY_IDS` | *(empty)* | Optional comma-separated list of book library IDs to include |
-| `ABS_INCLUDE_CONTINUE_LISTENING` | `true` | Include the Continue Listening catalog |
+| `ABS_INCLUDE_CONTINUE_LISTENING` | `true` | Include Continue Listening & Continue Reading catalogs |
+| `ABS_INCLUDE_EBOOKS` | `true` | Include separate Ebook, Comic & Manga catalogs (`externalUrl` reader links) |
 | `ABS_STREAM_AUTH_MODE` | `header` | `header` (`proxyHeaders` Bearer token) or `query` (`?token=`) |
 | `CACHE_TTL_SECONDS` | `60` | Cache TTL for library list & filter metadata |
 

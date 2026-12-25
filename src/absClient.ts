@@ -121,9 +121,19 @@ export interface AbsClientOptions {
  * Encodes a filter value the way Audiobookshelf's libraryFilters.decode() expects:
  * `${group}.${encodeURIComponent(base64(value))}`
  */
-export function encodeAbsFilter(group: 'genres' | 'authors' | 'series' | 'progress', value: string): string {
+export function encodeAbsFilter(
+  group: 'genres' | 'authors' | 'series' | 'progress' | 'ebooks' | 'tracks',
+  value: string,
+): string {
   const b64 = Buffer.from(value, 'utf8').toString('base64');
   return `${group}.${encodeURIComponent(b64)}`;
+}
+
+export interface LibraryContentSummary {
+  totalItems: number;
+  audioCount: number;
+  ebookCount: number;
+  sampleEbookFormat?: string;
 }
 
 function hashSecret(input: string): string {
@@ -460,10 +470,58 @@ export class AudiobookshelfClient {
   }
 
   /**
-   * Builds a cover image URL for an audiobook item.
+   * Probes whether a book library contains audiobooks, ebooks/comics/manga, or both.
+   * Uses lightweight limit=1 filtered queries cached by TtlCache.
+   */
+  async getLibraryContentSummary(libraryId: string): Promise<LibraryContentSummary> {
+    const cachePath = `/__summary__/${encodeURIComponent(libraryId)}`;
+    const cKey = this.cacheKey(cachePath);
+    const cached = this.cache.get<LibraryContentSummary>(cKey);
+    if (cached) {
+      return cached;
+    }
+
+    const [allRes, ebookRes, noAudioRes] = await Promise.all([
+      this.getLibraryItems(libraryId, { limit: 1, page: 0 }),
+      this.getLibraryItems(libraryId, { limit: 1, page: 0, filter: encodeAbsFilter('ebooks', 'ebook') }),
+      this.getLibraryItems(libraryId, { limit: 1, page: 0, filter: encodeAbsFilter('tracks', 'none') }),
+    ]);
+
+    const totalItems = allRes.total ?? allRes.results?.length ?? 0;
+    const ebookCount = ebookRes.total ?? ebookRes.results?.length ?? 0;
+    const noAudioCount = noAudioRes.total ?? noAudioRes.results?.length ?? 0;
+    const audioCount = Math.max(0, totalItems - noAudioCount);
+    const sampleItem = ebookRes.results?.[0];
+    const sampleEbookFormat = (
+      sampleItem?.media?.ebookFormat ||
+      sampleItem?.media?.ebookFile?.ebookFormat ||
+      ''
+    )
+      .trim()
+      .toLowerCase() || undefined;
+
+    const summary: LibraryContentSummary = {
+      totalItems,
+      audioCount,
+      ebookCount,
+      sampleEbookFormat,
+    };
+    this.cache.set(cKey, summary);
+    return summary;
+  }
+
+  /**
+   * Builds a cover image URL for an audiobook, ebook, comic, or manga item.
    */
   buildCoverUrl(itemId: string, width = 600): string {
     return `${this.config.absUrl}/api/items/${encodeURIComponent(itemId)}/cover?width=${width}`;
+  }
+
+  /**
+   * Builds the Audiobookshelf web UI item URL (hosts the built-in EPUB/PDF/CBZ/CBR reader).
+   */
+  buildWebItemUrl(itemId: string): string {
+    return `${this.config.absUrl}/item/${encodeURIComponent(itemId)}`;
   }
 
   /**
@@ -475,5 +533,15 @@ export class AudiobookshelfClient {
       return `${base}?token=${encodeURIComponent(accessToken)}`;
     }
     return base;
+  }
+
+  /**
+   * Builds a direct ebook/comic/manga file URL for external reader apps or download.
+   */
+  buildEbookFileUrl(itemId: string, accessToken: string, fileIno?: string): string {
+    const path = fileIno
+      ? `/api/items/${encodeURIComponent(itemId)}/ebook/${encodeURIComponent(fileIno)}`
+      : `/api/items/${encodeURIComponent(itemId)}/ebook`;
+    return `${this.config.absUrl}${path}?token=${encodeURIComponent(accessToken)}`;
   }
 }

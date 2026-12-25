@@ -1,6 +1,6 @@
 {
   "name": "nuvio-audiobookshelf-addon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Nuvio & Stremio addon for browsing and streaming your Audiobookshelf libraries",
   "type": "module",
   "main": "dist/index.js",

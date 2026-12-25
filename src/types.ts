@@ -11,8 +11,10 @@ export interface AddonUserConfig {
   password?: string;
   /** Optional subset of book library IDs to include; empty = all accessible book libraries */
   libraryIds?: string[];
-  /** Whether to include the "Continue Listening" Home catalog (default: true) */
+  /** Whether to include the "Continue Listening" / "Continue Reading" Home catalogs (default: true) */
   includeContinueListening?: boolean;
+  /** Whether to expose separate Ebook, Comic, and Manga catalogs & externalUrl reader links (default: true) */
+  includeEbooks?: boolean;
   /** How stream auth is attached to audio URLs (default: 'header') */
   streamAuthMode?: StreamAuthMode;
 }
@@ -24,6 +26,7 @@ export interface ResolvedAddonConfig {
   password?: string;
   libraryIds: string[];
   includeContinueListening: boolean;
+  includeEbooks: boolean;
   streamAuthMode: StreamAuthMode;
 }
 
@@ -113,6 +116,14 @@ export interface AbsAudioFile {
   };
 }
 
+export interface AbsEBookFile {
+  ino: string;
+  ebookFormat?: string;
+  addedAt?: number;
+  updatedAt?: number;
+  metadata?: AbsFileMetadata;
+}
+
 export interface AbsChapter {
   id: number;
   start: number;
@@ -132,6 +143,8 @@ export interface AbsBookMedia {
   size?: number;
   audioFiles?: AbsAudioFile[];
   chapters?: AbsChapter[];
+  ebookFile?: AbsEBookFile | null;
+  ebookFormat?: string | null;
 }
 
 export interface AbsMediaProgress {
@@ -140,6 +153,8 @@ export interface AbsMediaProgress {
   duration?: number;
   progress: number;
   currentTime: number;
+  ebookProgress?: number;
+  ebookLocation?: string | null;
   isFinished?: boolean;
   lastUpdate?: number;
 }
@@ -266,7 +281,8 @@ export interface StremioStream {
   name?: string;
   title?: string;
   description?: string;
-  url: string;
+  url?: string;
+  externalUrl?: string;
   behaviorHints?: {
     notWebReady?: boolean;
     bingeGroup?: string;

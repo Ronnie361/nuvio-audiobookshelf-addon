@@ -57,6 +57,7 @@ export function normalizeConfig(input: AddonUserConfig): ResolvedAddonConfig {
     ...(apiKey ? { apiKey } : { username, password }),
     libraryIds,
     includeContinueListening: input.includeContinueListening !== false,
+    includeEbooks: input.includeEbooks !== false,
     streamAuthMode: normalizeStreamAuthMode(input.streamAuthMode),
   };
 }
@@ -81,6 +82,9 @@ export function encodeConfig(input: AddonUserConfig): string {
   if (!normalized.includeContinueListening) {
     compact.c = false;
   }
+  if (!normalized.includeEbooks) {
+    compact.e = false;
+  }
   if (normalized.streamAuthMode !== 'header') {
     compact.a = normalized.streamAuthMode;
   }
@@ -89,7 +93,7 @@ export function encodeConfig(input: AddonUserConfig): string {
 
 /**
  * Decodes a base64url config token from a request path.
- * Supports both compact keys (u, k, un, pw, l, c, a) and full property names.
+ * Supports both compact keys (u, k, un, pw, l, c, e, a) and full property names.
  */
 export function decodeConfig(token: string): ResolvedAddonConfig {
   if (!token || typeof token !== 'string') {
@@ -126,6 +130,12 @@ export function decodeConfig(token: string): ResolvedAddonConfig {
       : typeof record.includeContinueListening === 'boolean'
         ? record.includeContinueListening
         : true;
+  const includeEbooks =
+    typeof record.e === 'boolean'
+      ? record.e
+      : typeof record.includeEbooks === 'boolean'
+        ? record.includeEbooks
+        : true;
   const streamAuthMode = normalizeStreamAuthMode(record.a ?? record.streamAuthMode);
 
   return normalizeConfig({
@@ -135,6 +145,7 @@ export function decodeConfig(token: string): ResolvedAddonConfig {
     password,
     libraryIds: rawLibraries.map(String),
     includeContinueListening,
+    includeEbooks,
     streamAuthMode,
   });
 }
@@ -162,6 +173,8 @@ export function loadEnvDefaultConfig(env: NodeJS.ProcessEnv = process.env): Reso
   const includeContinueListening =
     (env.ABS_INCLUDE_CONTINUE_LISTENING ?? 'true').trim().toLowerCase() !== 'false';
 
+  const includeEbooks = (env.ABS_INCLUDE_EBOOKS ?? 'true').trim().toLowerCase() !== 'false';
+
   const streamAuthMode = normalizeStreamAuthMode(env.ABS_STREAM_AUTH_MODE?.trim().toLowerCase());
 
   return normalizeConfig({
@@ -171,6 +184,7 @@ export function loadEnvDefaultConfig(env: NodeJS.ProcessEnv = process.env): Reso
     password,
     libraryIds,
     includeContinueListening,
+    includeEbooks,
     streamAuthMode,
   });
 }

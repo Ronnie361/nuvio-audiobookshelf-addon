@@ -11,6 +11,7 @@ const sampleBook1: AbsLibraryItem = {
   mediaType: 'book',
   media: {
     duration: 75600,
+    numAudioFiles: 2,
     metadata: {
       title: 'Dune',
       subtitle: 'Book One',
@@ -60,6 +61,7 @@ const sampleBook2: AbsLibraryItem = {
   mediaType: 'book',
   media: {
     duration: 39600,
+    numAudioFiles: 1,
     metadata: {
       title: 'The Hobbit',
       authorName: 'J.R.R. Tolkien',
@@ -80,7 +82,96 @@ const sampleBook2: AbsLibraryItem = {
   },
 };
 
-function createMockFetch() {
+const sampleEbook: AbsLibraryItem = {
+  id: 'li_neuromancer',
+  libraryId: 'lib_ebooks',
+  mediaType: 'book',
+  media: {
+    numAudioFiles: 0,
+    ebookFormat: 'epub',
+    ebookFile: {
+      ino: '4000000000000001',
+      ebookFormat: 'epub',
+      metadata: { filename: 'Neuromancer.epub', size: 2450000 },
+    },
+    metadata: {
+      title: 'Neuromancer',
+      authors: [{ id: 'auth_gibson', name: 'William Gibson' }],
+      genres: ['Cyberpunk'],
+      publishedYear: '1984',
+      descriptionPlain: 'The sky above the port was the color of television.',
+    },
+  },
+  userMediaProgress: {
+    libraryItemId: 'li_neuromancer',
+    progress: 0.4,
+    currentTime: 0,
+    ebookProgress: 0.4,
+    isFinished: false,
+  },
+};
+
+const sampleComic: AbsLibraryItem = {
+  id: 'li_saga_1',
+  libraryId: 'lib_comics',
+  mediaType: 'book',
+  media: {
+    numAudioFiles: 0,
+    ebookFormat: 'cbz',
+    ebookFile: {
+      ino: '5000000000000001',
+      ebookFormat: 'cbz',
+      metadata: { filename: 'Saga Vol 01.cbz', size: 84000000 },
+    },
+    metadata: {
+      title: 'Saga Vol. 1',
+      authors: [{ id: 'auth_vaughan', name: 'Brian K. Vaughan' }],
+      series: [{ id: 'ser_saga', name: 'Saga', sequence: '1' }],
+      genres: ['Sci-Fi'],
+      publishedYear: '2012',
+    },
+  },
+};
+
+const sampleManga: AbsLibraryItem = {
+  id: 'li_onepiece_1',
+  libraryId: 'lib_manga',
+  mediaType: 'book',
+  media: {
+    numAudioFiles: 0,
+    ebookFormat: 'cbz',
+    ebookFile: {
+      ino: '6000000000000001',
+      ebookFormat: 'cbz',
+      metadata: { filename: 'One Piece Vol 01.cbz', size: 52000000 },
+    },
+    metadata: {
+      title: 'One Piece Vol. 1',
+      authors: [{ id: 'auth_oda', name: 'Eiichiro Oda' }],
+      series: [{ id: 'ser_onepiece', name: 'One Piece', sequence: '1' }],
+      genres: ['Shonen', 'Adventure'],
+      publishedYear: '1997',
+    },
+  },
+};
+
+const itemsByLibrary: Record<string, AbsLibraryItem[]> = {
+  lib_books: [sampleBook1, sampleBook2],
+  lib_ebooks: [sampleEbook],
+  lib_comics: [sampleComic],
+  lib_manga: [sampleManga],
+};
+
+const itemsById: Record<string, AbsLibraryItem> = {
+  li_dune: sampleBook1,
+  li_hobbit: sampleBook2,
+  li_neuromancer: sampleEbook,
+  li_saga_1: sampleComic,
+  li_onepiece_1: sampleManga,
+};
+
+function createMockFetch(options: { includeReadingLibraries?: boolean } = {}) {
+  const includeReading = options.includeReadingLibraries === true;
   return vi.fn<typeof fetch>(async (input) => {
     const url = new URL(String(input));
     const pathname = url.pathname;
@@ -111,15 +202,21 @@ function createMockFetch() {
     }
 
     if (pathname === '/api/libraries') {
-      return new Response(
-        JSON.stringify({
-          libraries: [
-            { id: 'lib_books', name: 'Audiobooks', mediaType: 'book' },
-            { id: 'lib_pods', name: 'Podcasts', mediaType: 'podcast' },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
+      const libraries = [
+        { id: 'lib_books', name: 'Audiobooks', mediaType: 'book' },
+        { id: 'lib_pods', name: 'Podcasts', mediaType: 'podcast' },
+      ];
+      if (includeReading) {
+        libraries.push(
+          { id: 'lib_ebooks', name: 'Ebooks', mediaType: 'book' },
+          { id: 'lib_comics', name: 'Comics', mediaType: 'book' },
+          { id: 'lib_manga', name: 'Manga', mediaType: 'book' },
+        );
+      }
+      return new Response(JSON.stringify({ libraries }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     if (pathname === '/api/libraries/lib_books/filterdata') {
@@ -130,66 +227,116 @@ function createMockFetch() {
             { id: 'auth_herbert', name: 'Frank Herbert' },
             { id: 'auth_tolkien', name: 'J.R.R. Tolkien' },
           ],
+          series: [{ id: 'ser_dune', name: 'Dune Chronicles' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    if (pathname === '/api/libraries/lib_ebooks/filterdata') {
+      return new Response(
+        JSON.stringify({
+          genres: ['Cyberpunk'],
+          authors: [{ id: 'auth_gibson', name: 'William Gibson' }],
+          series: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    if (pathname === '/api/libraries/lib_comics/filterdata') {
+      return new Response(
+        JSON.stringify({
+          genres: ['Sci-Fi'],
+          authors: [{ id: 'auth_vaughan', name: 'Brian K. Vaughan' }],
+          series: [{ id: 'ser_saga', name: 'Saga' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    if (pathname === '/api/libraries/lib_manga/filterdata') {
+      return new Response(
+        JSON.stringify({
+          genres: ['Adventure', 'Shonen'],
+          authors: [{ id: 'auth_oda', name: 'Eiichiro Oda' }],
+          series: [{ id: 'ser_onepiece', name: 'One Piece' }],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
 
     if (pathname === '/api/me/items-in-progress') {
-      return new Response(
-        JSON.stringify({
-          libraryItems: [sampleBook1],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
+      const libraryItems = includeReading ? [sampleBook1, sampleEbook] : [sampleBook1];
+      return new Response(JSON.stringify({ libraryItems }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
-    if (pathname === '/api/libraries/lib_books/search') {
+    const searchMatch = pathname.match(/^\/api\/libraries\/([^/]+)\/search$/);
+    if (searchMatch) {
+      const libId = searchMatch[1];
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
-      const matched = [sampleBook1, sampleBook2].filter((b) =>
+      const matched = (itemsByLibrary[libId] ?? []).filter((b) =>
         `${b.media.metadata.title} ${b.media.metadata.authorName ?? ''} ${(b.media.metadata.authors ?? []).map((a) => a.name).join(' ')}`
           .toLowerCase()
           .includes(q),
       );
-      return new Response(
-        JSON.stringify({
-          book: matched.map((libraryItem) => ({ libraryItem })),
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
+      return new Response(JSON.stringify({ book: matched.map((libraryItem) => ({ libraryItem })) }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
-    if (pathname === '/api/libraries/lib_books/items') {
+    const itemsMatch = pathname.match(/^\/api\/libraries\/([^/]+)\/items$/);
+    if (itemsMatch) {
+      const libId = itemsMatch[1];
       const filter = url.searchParams.get('filter');
-      let results = [sampleBook1, sampleBook2];
-      if (filter === encodeAbsFilter('genres', 'Sci-Fi') || filter === encodeAbsFilter('authors', 'auth_herbert')) {
-        results = [sampleBook1];
+      let results = [...(itemsByLibrary[libId] ?? [])];
+
+      if (filter === encodeAbsFilter('ebooks', 'ebook')) {
+        results = results.filter((item) => Boolean(item.media.ebookFile || item.media.ebookFormat));
+      } else if (filter === encodeAbsFilter('tracks', 'none')) {
+        results = results.filter((item) => (item.media.numAudioFiles ?? item.media.audioFiles?.length ?? 0) === 0);
+      } else if (filter === encodeAbsFilter('genres', 'Sci-Fi') || filter === encodeAbsFilter('authors', 'auth_herbert')) {
+        results = results.filter((item) => item.id === 'li_dune');
       } else if (filter === encodeAbsFilter('genres', 'Fantasy')) {
-        results = [sampleBook2];
+        results = results.filter((item) => item.id === 'li_hobbit');
+      } else if (filter === encodeAbsFilter('series', 'ser_onepiece')) {
+        results = results.filter((item) => item.id === 'li_onepiece_1');
       }
+
+      const limit = Number(url.searchParams.get('limit') ?? 50);
       return new Response(
         JSON.stringify({
-          results,
+          results: results.slice(0, limit),
           total: results.length,
-          limit: 50,
+          limit,
           page: Number(url.searchParams.get('page') ?? 0),
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
 
-    if (pathname === '/api/items/li_dune') {
-      return new Response(JSON.stringify(sampleBook1), {
+    const itemMatch = pathname.match(/^\/api\/items\/([^/]+)$/);
+    if (itemMatch && itemsById[itemMatch[1]]) {
+      return new Response(JSON.stringify(itemsById[itemMatch[1]]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    if (pathname === '/api/me/progress/li_dune') {
-      return new Response(JSON.stringify(sampleBook1.userMediaProgress), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    const progressMatch = pathname.match(/^\/api\/me\/progress\/([^/]+)$/);
+    if (progressMatch) {
+      const item = itemsById[progressMatch[1]];
+      if (item?.userMediaProgress) {
+        return new Response(JSON.stringify(item.userMediaProgress), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
     }
 
     return new Response('Not Found', { status: 404 });
@@ -244,6 +391,77 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
       'Author: Frank Herbert',
       'Author: J.R.R. Tolkien',
     ]);
+  });
+
+  it('serves separate Audiobook, Ebook, Comic, and Manga catalogs with Continue Reading & externalUrl streams', async () => {
+    const app = createApp({
+      defaultConfig: null,
+      fetchImpl: createMockFetch({ includeReadingLibraries: true }),
+    });
+    const token = encodeConfig({ absUrl: 'https://abs.example.com', apiKey: 'my-secret' });
+
+    const manifestRes = await request(app).get(`/${token}/manifest.json`);
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.body.types).toEqual(['audiobook', 'ebook', 'comic', 'manga']);
+    expect(manifestRes.body.catalogs.map((c: { id: string; type: string; name: string }) => ({ id: c.id, type: c.type, name: c.name }))).toEqual([
+      { id: 'abs-continue-listening', type: 'audiobook', name: 'Continue Listening' },
+      { id: 'abs-lib-lib_books', type: 'audiobook', name: 'Audiobooks' },
+      { id: 'abs-continue-reading', type: 'ebook', name: 'Continue Reading' },
+      { id: 'abs-ebook-lib-lib_ebooks', type: 'ebook', name: 'Ebooks' },
+      { id: 'abs-comic-lib-lib_comics', type: 'comic', name: 'Comics' },
+      { id: 'abs-manga-lib-lib_manga', type: 'manga', name: 'Manga' },
+    ]);
+
+    // Continue Reading only returns ebook items with posterShape: 'poster'
+    const contReadingRes = await request(app).get(`/${token}/catalog/ebook/abs-continue-reading.json`);
+    expect(contReadingRes.status).toBe(200);
+    expect(contReadingRes.body.metas).toHaveLength(1);
+    expect(contReadingRes.body.metas[0]).toMatchObject({
+      id: 'abs:li_neuromancer',
+      type: 'ebook',
+      posterShape: 'poster',
+      runtime: 'EPUB',
+    });
+
+    // Manga catalog with Series filter
+    const mangaSeriesRes = await request(app).get(
+      `/${token}/catalog/manga/abs-manga-lib-lib_manga/genre=${encodeURIComponent('Series: One Piece')}.json`,
+    );
+    expect(mangaSeriesRes.status).toBe(200);
+    expect(mangaSeriesRes.body.metas).toHaveLength(1);
+    expect(mangaSeriesRes.body.metas[0]).toMatchObject({
+      id: 'abs:li_onepiece_1',
+      type: 'manga',
+      name: 'One Piece Vol. 1',
+      posterShape: 'poster',
+      runtime: 'CBZ',
+    });
+
+    // Comic meta details
+    const comicMetaRes = await request(app).get(`/${token}/meta/comic/${encodeURIComponent('abs:li_saga_1')}.json`);
+    expect(comicMetaRes.status).toBe(200);
+    expect(comicMetaRes.body.meta).toMatchObject({
+      id: 'abs:li_saga_1',
+      type: 'comic',
+      posterShape: 'poster',
+      runtime: 'CBZ',
+    });
+    expect(comicMetaRes.body.meta.description).toContain('Format: CBZ');
+
+    // Manga externalUrl streams (Web Reader + Direct Download)
+    const mangaStreamRes = await request(app).get(
+      `/${token}/stream/manga/${encodeURIComponent('abs:li_onepiece_1')}.json`,
+    );
+    expect(mangaStreamRes.status).toBe(200);
+    expect(mangaStreamRes.body.streams).toHaveLength(2);
+    expect(mangaStreamRes.body.streams[0]).toMatchObject({
+      name: 'ABS Reader • CBZ',
+      externalUrl: 'https://abs.example.com/item/li_onepiece_1',
+    });
+    expect(mangaStreamRes.body.streams[1]).toMatchObject({
+      name: 'Download • CBZ',
+      externalUrl: 'https://abs.example.com/api/items/li_onepiece_1/ebook/6000000000000001?token=my-secret',
+    });
   });
 
   it('serves Continue Listening, library listing, search (including dots), genre filter, and author filter', async () => {
@@ -324,7 +542,6 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
 
     expect(headerRes.status).toBe(200);
     expect(headerRes.body.streams).toHaveLength(2);
-    // Audio files were out-of-order in mock response; verify index ascending sort
     expect(headerRes.body.streams[0]).toMatchObject({
       name: 'ABS • Track 1/2',
       url: 'https://abs.example.com/api/items/li_dune/file/2000000000000001',
@@ -360,6 +577,7 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
         apiKey: 'env-secret',
         libraryIds: [],
         includeContinueListening: true,
+        includeEbooks: true,
         streamAuthMode: 'header',
       },
       fetchImpl: createMockFetch(),

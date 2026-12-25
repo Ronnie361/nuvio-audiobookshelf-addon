@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { AbsApiError, AbsTokenStore, AudiobookshelfClient, TtlCache } from './absClient.js';
 import {
-  ADDON_TYPE,
   buildManifest,
   buildUnconfiguredManifest,
   handleCatalog,
   handleMeta,
   handleStream,
+  isSupportedMediaType,
   parseCatalogExtra,
 } from './addon.js';
 import { ConfigError, decodeConfig, encodeConfig, loadEnvDefaultConfig, normalizeConfig } from './config.js';
@@ -147,6 +147,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         libraryIds: Array.isArray(body.libraryIds) ? body.libraryIds.map(String) : undefined,
         includeContinueListening:
           typeof body.includeContinueListening === 'boolean' ? body.includeContinueListening : true,
+        includeEbooks: typeof body.includeEbooks === 'boolean' ? body.includeEbooks : true,
         streamAuthMode: body.streamAuthMode === 'query' ? 'query' : 'header',
       });
       const baseUrl = getBaseUrl(req);
@@ -197,7 +198,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         return;
       }
       const type = String(req.params.type ?? '');
-      if (type !== ADDON_TYPE) {
+      if (!isSupportedMediaType(type)) {
         res.json({ metas: [] });
         return;
       }
@@ -206,7 +207,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       const extra = parseCatalogExtra(extraSegment);
 
       const client = makeClient(config);
-      const result = await handleCatalog(client, catalogId, extra);
+      const result = await handleCatalog(client, catalogId, extra, type);
       res.setHeader('Cache-Control', 'no-cache');
       res.json(result);
     } catch (error) {
@@ -222,13 +223,13 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         return;
       }
       const type = String(req.params.type ?? '');
-      if (type !== ADDON_TYPE) {
+      if (!isSupportedMediaType(type)) {
         res.json({ meta: null });
         return;
       }
       const itemId = stripJsonExtension(String(req.params.id ?? ''));
       const client = makeClient(config);
-      const result = await handleMeta(client, itemId);
+      const result = await handleMeta(client, itemId, type);
       res.setHeader('Cache-Control', 'no-cache');
       res.json(result);
     } catch (error) {
@@ -244,13 +245,13 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         return;
       }
       const type = String(req.params.type ?? '');
-      if (type !== ADDON_TYPE) {
+      if (!isSupportedMediaType(type)) {
         res.json({ streams: [] });
         return;
       }
       const itemId = stripJsonExtension(String(req.params.id ?? ''));
       const client = makeClient(config);
-      const result = await handleStream(client, config, itemId);
+      const result = await handleStream(client, config, itemId, type);
       res.setHeader('Cache-Control', 'no-store');
       res.json(result);
     } catch (error) {

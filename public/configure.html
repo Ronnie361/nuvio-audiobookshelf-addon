@@ -462,9 +462,21 @@
             <label class="toggle-row" for="includeContinueListening">
               <input id="includeContinueListening" type="checkbox" checked />
               <span>
-                <span class="toggle-title">Include "Continue Listening" Home Catalog</span><br />
+                <span class="toggle-title">Include "Continue Listening" &amp; "Continue Reading"</span><br />
                 <span class="toggle-desc">
-                  Shows your in-progress audiobooks from Audiobookshelf right on Nuvio's Home screen.
+                  Shows your in-progress audiobooks and ebooks/comics/manga on Nuvio's Home screen.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="toggle-row" for="includeEbooks">
+              <input id="includeEbooks" type="checkbox" checked />
+              <span>
+                <span class="toggle-title">Include Separate Ebook, Comic &amp; Manga Catalogs</span><br />
+                <span class="toggle-desc">
+                  Exposes separate catalogs for Ebooks, Comics, and Manga with external links to Audiobookshelf's web reader and direct file downloads (EPUB, PDF, CBZ, CBR).
                 </span>
               </span>
             </label>
@@ -522,6 +534,7 @@
       const librariesBox = document.getElementById('librariesBox');
       const librariesList = document.getElementById('librariesList');
       const includeContinueListening = document.getElementById('includeContinueListening');
+      const includeEbooks = document.getElementById('includeEbooks');
       const streamAuthMode = document.getElementById('streamAuthMode');
       const configForm = document.getElementById('configForm');
       const resultCard = document.getElementById('resultCard');
@@ -632,6 +645,7 @@
             setAuthTab('login');
           }
           if (typeof parsed.c === 'boolean') includeContinueListening.checked = parsed.c;
+          if (typeof parsed.e === 'boolean') includeEbooks.checked = parsed.e;
           if (parsed.a === 'query' || parsed.streamAuthMode === 'query') streamAuthMode.value = 'query';
           if (Array.isArray(parsed.l)) preselectedLibraryIds = new Set(parsed.l);
         } catch {
@@ -719,6 +733,7 @@
               ...getAuthPayload(),
               libraryIds: selectedLibraryIds,
               includeContinueListening: includeContinueListening.checked,
+              includeEbooks: includeEbooks.checked,
               streamAuthMode: streamAuthMode.value,
             }),
           });

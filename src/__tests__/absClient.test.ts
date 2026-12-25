@@ -7,6 +7,7 @@ const baseConfig: ResolvedAddonConfig = {
   apiKey: 'test-token-123',
   libraryIds: [],
   includeContinueListening: true,
+  includeEbooks: true,
   streamAuthMode: 'header',
 };
 
@@ -122,6 +123,7 @@ describe('AudiobookshelfClient', () => {
         password: 'pw',
         libraryIds: [],
         includeContinueListening: true,
+        includeEbooks: true,
         streamAuthMode: 'header',
       },
       { fetchImpl: fetchMock, cache: new TtlCache(0) },
@@ -131,5 +133,9 @@ describe('AudiobookshelfClient', () => {
     expect(libs).toHaveLength(1);
     expect(librariesAttempts).toBe(2);
     expect(await client.getAccessToken()).toBe('access-v2');
+    expect(client.buildWebItemUrl('li_ebook')).toBe('https://abs.example.com/item/li_ebook');
+    expect(client.buildEbookFileUrl('li_ebook', 'access-v2', '42')).toBe(
+      'https://abs.example.com/api/items/li_ebook/ebook/42?token=access-v2',
+    );
   });
 });

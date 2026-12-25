@@ -28,6 +28,7 @@ describe('config', () => {
       apiKey: 'secret-api-key',
       libraryIds: ['lib_1', 'lib_2', 'lib_1'],
       includeContinueListening: false,
+      includeEbooks: false,
       streamAuthMode: 'query',
     });
 
@@ -37,6 +38,7 @@ describe('config', () => {
       apiKey: 'secret-api-key',
       libraryIds: ['lib_1', 'lib_2'],
       includeContinueListening: false,
+      includeEbooks: false,
       streamAuthMode: 'query',
     });
   });
@@ -51,6 +53,7 @@ describe('config', () => {
       apiKey: 'my-key',
       libraryIds: [],
       includeContinueListening: true,
+      includeEbooks: true,
       streamAuthMode: 'header',
     });
   });
@@ -68,6 +71,7 @@ describe('config', () => {
       password: ' my secret pass ',
       libraryIds: [],
       includeContinueListening: true,
+      includeEbooks: true,
       streamAuthMode: 'header',
     });
   });
@@ -85,6 +89,7 @@ describe('config', () => {
         ABS_API_KEY: 'env-token',
         ABS_LIBRARY_IDS: 'lib_a, lib_b',
         ABS_INCLUDE_CONTINUE_LISTENING: 'false',
+        ABS_INCLUDE_EBOOKS: 'false',
         ABS_STREAM_AUTH_MODE: 'query',
       }),
     ).toEqual({
@@ -92,6 +97,7 @@ describe('config', () => {
       apiKey: 'env-token',
       libraryIds: ['lib_a', 'lib_b'],
       includeContinueListening: false,
+      includeEbooks: false,
       streamAuthMode: 'query',
     });
 
@@ -107,6 +113,7 @@ describe('config', () => {
       password: 'secret-password',
       libraryIds: [],
       includeContinueListening: true,
+      includeEbooks: true,
       streamAuthMode: 'header',
     });
   });
