@@ -12,6 +12,16 @@ import {
   parseCatalogExtra,
 } from './addon.js';
 import { ConfigError, decodeConfig, encodeConfig, loadEnvDefaultConfig, normalizeConfig } from './config.js';
+import {
+  detectFormat,
+  guessMimeType,
+  parseCbzBuffer,
+  parseEpubBuffer,
+  ReaderArchiveCache,
+  renderReaderHtml,
+  type ParsedCbz,
+  type ParsedEpub,
+} from './reader.js';
 import type { ResolvedAddonConfig } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,11 +45,16 @@ function stripJsonExtension(value: string): string {
   return value.endsWith('.json') ? value.slice(0, -5) : value;
 }
 
+function sanitizeFilename(name: string): string {
+  return name.replace(/["\\\r\n/]/g, '_').trim() || 'book';
+}
+
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
   const defaultConfig = options.defaultConfig !== undefined ? options.defaultConfig : loadEnvDefaultConfig();
   const cache = new TtlCache(options.cacheTtlSeconds ?? Number(process.env.CACHE_TTL_SECONDS || 60));
   const tokenStore = new AbsTokenStore();
+  const archiveCache = new ReaderArchiveCache(4, 300);
 
   app.disable('x-powered-by');
   app.set('trust proxy', true);
@@ -118,7 +133,6 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         password: typeof body.password === 'string' ? body.password : undefined,
       });
       const client = makeClient(config);
-      // Authenticate first so username/password login caches the access token before listing libraries
       const auth = await client.authorize();
       const libraries = await client.getBookLibraries();
       res.json({
@@ -170,6 +184,11 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       return decodeConfig(configParam);
     }
     return defaultConfig;
+  };
+
+  const getConfigPrefix = (req: Request): string => {
+    const configParam = req.params.config;
+    return typeof configParam === 'string' && configParam.length > 0 ? `/${encodeURIComponent(configParam)}` : '';
   };
 
   const manifestHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -251,9 +270,241 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       }
       const itemId = stripJsonExtension(String(req.params.id ?? ''));
       const client = makeClient(config);
-      const result = await handleStream(client, config, itemId, type);
+      const result = await handleStream(client, config, itemId, type, {
+        addonBaseUrl: getBaseUrl(req),
+        configPrefix: getConfigPrefix(req),
+      });
       res.setHeader('Cache-Control', 'no-store');
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // --- Built-in Ebook / Comic / Manga Reader & Bearer-Proxied File Handlers ---
+
+  const loadParsedCbz = async (
+    config: ResolvedAddonConfig,
+    client: AudiobookshelfClient,
+    itemId: string,
+    fileIno?: string,
+  ): Promise<ParsedCbz> => {
+    const key = `cbz|${config.absUrl}|${itemId}`;
+    const cached = archiveCache.get<ParsedCbz>(key);
+    if (cached) return cached;
+    const { buffer } = await client.fetchEbookFile(itemId, fileIno);
+    const parsed = parseCbzBuffer(buffer);
+    archiveCache.set(key, parsed);
+    return parsed;
+  };
+
+  const loadParsedEpub = async (
+    config: ResolvedAddonConfig,
+    client: AudiobookshelfClient,
+    itemId: string,
+    assetBaseUrl: string,
+    fileIno?: string,
+  ): Promise<ParsedEpub> => {
+    const key = `epub|${config.absUrl}|${itemId}|${assetBaseUrl}`;
+    const cached = archiveCache.get<ParsedEpub>(key);
+    if (cached) return cached;
+    const { buffer } = await client.fetchEbookFile(itemId, fileIno);
+    const parsed = parseEpubBuffer(buffer, assetBaseUrl);
+    archiveCache.set(key, parsed);
+    return parsed;
+  };
+
+  const readerHandler = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const config = resolveRequestConfig(req);
+      if (!config) {
+        res.status(400).send('Addon is not configured.');
+        return;
+      }
+      const mediaType = String(req.params.type ?? 'ebook');
+      const itemId = String(req.params.itemId ?? '');
+      const client = makeClient(config);
+      const item = await client.getItem(itemId);
+
+      const prefix = getConfigPrefix(req);
+      const encodedItemId = encodeURIComponent(itemId);
+      const ebookFile = item.media?.ebookFile;
+      const format = detectFormat(
+        ebookFile?.ebookFormat ?? item.media?.ebookFormat,
+        ebookFile?.metadata?.filename,
+      );
+      const title = item.media?.metadata?.title || 'Untitled Book';
+      const author =
+        item.media?.metadata?.authors?.map((a) => a.name).filter(Boolean).join(', ') ||
+        item.media?.metadata?.authorName ||
+        undefined;
+
+      const downloadUrl = `${prefix}/ebook/${encodedItemId}`;
+      const inlineUrl = `${prefix}/ebook/${encodedItemId}?inline=1`;
+
+      let pageBaseUrl: string | undefined;
+      let pageCount: number | undefined;
+      let chapters: Array<{ index: number; title: string }> | undefined;
+      let chapterBaseUrl: string | undefined;
+
+      if (format === 'cbz') {
+        const parsed = await loadParsedCbz(config, client, itemId, ebookFile?.ino);
+        pageBaseUrl = `${prefix}/ebook-page/${encodedItemId}`;
+        pageCount = parsed.pages.length;
+      } else if (format === 'epub') {
+        const assetBaseUrl = `${prefix}/ebook-asset/${encodedItemId}`;
+        const parsed = await loadParsedEpub(config, client, itemId, assetBaseUrl, ebookFile?.ino);
+        chapterBaseUrl = `${prefix}/ebook-chapter/${encodedItemId}`;
+        chapters = parsed.chapters.map((ch) => ({ index: ch.index, title: ch.title }));
+      }
+
+      const html = renderReaderHtml({
+        itemId,
+        title,
+        author,
+        mediaType,
+        format,
+        downloadUrl,
+        inlineUrl,
+        pageBaseUrl,
+        pageCount,
+        chapters,
+        chapterBaseUrl,
+      });
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(html);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const ebookDownloadHandler = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const config = resolveRequestConfig(req);
+      if (!config) {
+        res.status(400).json({ error: 'Addon is not configured.' });
+        return;
+      }
+      const itemId = String(req.params.itemId ?? '');
+      const client = makeClient(config);
+      const item = await client.getItem(itemId);
+      const ebookFile = item.media?.ebookFile;
+      const { buffer, contentType, filename: upstreamFilename } = await client.fetchEbookFile(
+        itemId,
+        ebookFile?.ino,
+      );
+
+      const format = detectFormat(
+        ebookFile?.ebookFormat ?? item.media?.ebookFormat,
+        ebookFile?.metadata?.filename ?? upstreamFilename,
+      );
+      const rawName =
+        ebookFile?.metadata?.filename ||
+        upstreamFilename ||
+        `${item.media?.metadata?.title || 'book'}.${format}`;
+      const filename = sanitizeFilename(rawName);
+      const mime =
+        contentType && contentType !== 'application/octet-stream'
+          ? contentType
+          : guessMimeType(filename, 'application/octet-stream');
+
+      const inline = req.query.inline === '1' || req.query.inline === 'true';
+      res.setHeader('Content-Type', mime);
+      res.setHeader(
+        'Content-Disposition',
+        `${inline ? 'inline' : 'attachment'}; filename="${filename}"`,
+      );
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(buffer);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const ebookPageHandler = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const config = resolveRequestConfig(req);
+      if (!config) {
+        res.status(400).end();
+        return;
+      }
+      const itemId = String(req.params.itemId ?? '');
+      const pageIdx = Number.parseInt(String(req.params.pageIndex ?? '0'), 10);
+      const client = makeClient(config);
+      const item = await client.getItem(itemId);
+      const parsed = await loadParsedCbz(config, client, itemId, item.media?.ebookFile?.ino);
+      const page = Number.isFinite(pageIdx) && pageIdx >= 0 ? parsed.pages[pageIdx] : undefined;
+      if (!page) {
+        res.status(404).send('Page not found');
+        return;
+      }
+      res.setHeader('Content-Type', page.mimeType);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(Buffer.from(page.data.buffer, page.data.byteOffset, page.data.byteLength));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const ebookChapterHandler = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const config = resolveRequestConfig(req);
+      if (!config) {
+        res.status(400).end();
+        return;
+      }
+      const itemId = String(req.params.itemId ?? '');
+      const chapterIdx = Number.parseInt(String(req.params.chapterIndex ?? '0'), 10);
+      const client = makeClient(config);
+      const item = await client.getItem(itemId);
+      const assetBaseUrl = `${getConfigPrefix(req)}/ebook-asset/${encodeURIComponent(itemId)}`;
+      const parsed = await loadParsedEpub(config, client, itemId, assetBaseUrl, item.media?.ebookFile?.ino);
+      const chapter =
+        Number.isFinite(chapterIdx) && chapterIdx >= 0 ? parsed.chapters[chapterIdx] : undefined;
+      if (!chapter) {
+        res.status(404).send('Chapter not found');
+        return;
+      }
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(chapter.bodyHtml);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const ebookAssetHandler = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const config = resolveRequestConfig(req);
+      if (!config) {
+        res.status(400).end();
+        return;
+      }
+      const itemId = String(req.params.itemId ?? '');
+      const assetPath = String(req.query.path ?? '').replace(/^\/+/, '');
+      if (!assetPath || assetPath.includes('..')) {
+        res.status(400).send('Invalid asset path');
+        return;
+      }
+      const client = makeClient(config);
+      const item = await client.getItem(itemId);
+      const assetBaseUrl = `${getConfigPrefix(req)}/ebook-asset/${encodeURIComponent(itemId)}`;
+      const parsed = await loadParsedEpub(config, client, itemId, assetBaseUrl, item.media?.ebookFile?.ino);
+      const data =
+        parsed.files[assetPath] ??
+        parsed.files[
+          Object.keys(parsed.files).find((k) => k.toLowerCase() === assetPath.toLowerCase()) ?? ''
+        ];
+      if (!data) {
+        res.status(404).send('Asset not found');
+        return;
+      }
+      res.setHeader('Content-Type', guessMimeType(assetPath));
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
     } catch (error) {
       next(error);
     }
@@ -265,6 +516,11 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.get('/catalog/:type/:id/:extra', catalogHandler);
   app.get('/meta/:type/:id', metaHandler);
   app.get('/stream/:type/:id', streamHandler);
+  app.get('/read/:type/:itemId', readerHandler);
+  app.get('/ebook/:itemId', ebookDownloadHandler);
+  app.get('/ebook-page/:itemId/:pageIndex', ebookPageHandler);
+  app.get('/ebook-chapter/:itemId/:chapterIndex', ebookChapterHandler);
+  app.get('/ebook-asset/:itemId', ebookAssetHandler);
 
   // User-configured routes (/:config/...)
   app.get('/:config/configure', sendConfigurePage);
@@ -273,6 +529,11 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.get('/:config/catalog/:type/:id/:extra', catalogHandler);
   app.get('/:config/meta/:type/:id', metaHandler);
   app.get('/:config/stream/:type/:id', streamHandler);
+  app.get('/:config/read/:type/:itemId', readerHandler);
+  app.get('/:config/ebook/:itemId', ebookDownloadHandler);
+  app.get('/:config/ebook-page/:itemId/:pageIndex', ebookPageHandler);
+  app.get('/:config/ebook-chapter/:itemId/:chapterIndex', ebookChapterHandler);
+  app.get('/:config/ebook-asset/:itemId', ebookAssetHandler);
 
   // Centralized error handler
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

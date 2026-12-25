@@ -16,7 +16,7 @@ import type {
 } from './types.js';
 
 export const ADDON_ID = 'org.nuvio.audiobookshelf';
-export const ADDON_VERSION = '1.1.1';
+export const ADDON_VERSION = '1.2.0';
 export const ADDON_NAME = 'Audiobookshelf';
 export const ADDON_TYPE = 'audiobook';
 export const EBOOK_TYPE = 'ebook';
@@ -742,34 +742,80 @@ function buildStreamEntry(
   };
 }
 
+export interface StreamReaderContext {
+  addonBaseUrl: string;
+  configPrefix: string; // '' for .env default mode, or `/${configToken}`
+}
+
 function buildEbookExternalStreams(
   item: AbsLibraryItem,
   client: AudiobookshelfClient,
   accessToken: string,
+  mediaType: SupportedMediaType,
+  readerContext?: StreamReaderContext,
 ): StremioStream[] {
   const ebookFile = item.media?.ebookFile;
   const format = getEbookFormat(item) ?? 'EBOOK';
-  const filename = ebookFile?.metadata?.filename || `${item.media?.metadata?.title || 'Book'}.${format.toLowerCase()}`;
+  const filename =
+    ebookFile?.metadata?.filename || `${item.media?.metadata?.title || 'Book'}.${format.toLowerCase()}`;
   const size = formatBytes(ebookFile?.metadata?.size);
   const detailLine = [filename, size].filter(Boolean).join(' • ');
 
-  const webReaderDesc = `Open in Audiobookshelf Web Reader (syncs progress)\n${detailLine}`;
-  const downloadDesc = `Open or download ${format} in external reader app\n${detailLine}`;
+  const streams: StremioStream[] = [];
+  const encodedItemId = encodeURIComponent(item.id);
+  const effectiveReadType = isReadingType(mediaType) ? mediaType : EBOOK_TYPE;
 
-  return [
-    {
-      name: `ABS Reader • ${format}`,
-      title: webReaderDesc,
-      description: webReaderDesc,
+  if (readerContext?.addonBaseUrl) {
+    const base = `${readerContext.addonBaseUrl}${readerContext.configPrefix}`;
+    const readerDesc = `Read in built-in browser reader\n${detailLine}`;
+    const downloadDesc = `Open or download ${format} in external reader app\n${detailLine}`;
+
+    streams.push(
+      {
+        name: `Read in Browser • ${format}`,
+        title: readerDesc,
+        description: readerDesc,
+        externalUrl: `${base}/read/${encodeURIComponent(effectiveReadType)}/${encodedItemId}`,
+      },
+      {
+        name: `Download / App • ${format}`,
+        title: downloadDesc,
+        description: downloadDesc,
+        externalUrl: `${base}/ebook/${encodedItemId}`,
+      },
+    );
+
+    // Only offer the upstream ABS web UI link when the server URL is not an `/abs` API-only compatibility subpath
+    if (!client.hasAbsApiSubpath()) {
+      const absWebDesc = `Open in Audiobookshelf Web UI (syncs progress)\n${detailLine}`;
+      streams.push({
+        name: `ABS Web UI • ${format}`,
+        title: absWebDesc,
+        description: absWebDesc,
+        externalUrl: client.buildWebItemUrl(item.id),
+      });
+    }
+    return streams;
+  }
+
+  // Fallback when invoked without an addon base URL
+  const downloadDesc = `Open or download ${format} in external reader app\n${detailLine}`;
+  if (!client.hasAbsApiSubpath()) {
+    const absWebDesc = `Open in Audiobookshelf Web UI\n${detailLine}`;
+    streams.push({
+      name: `ABS Web UI • ${format}`,
+      title: absWebDesc,
+      description: absWebDesc,
       externalUrl: client.buildWebItemUrl(item.id),
-    },
-    {
-      name: `Download • ${format}`,
-      title: downloadDesc,
-      description: downloadDesc,
-      externalUrl: client.buildEbookFileUrl(item.id, accessToken, ebookFile?.ino),
-    },
-  ];
+    });
+  }
+  streams.push({
+    name: `Download • ${format}`,
+    title: downloadDesc,
+    description: downloadDesc,
+    externalUrl: client.buildEbookFileUrl(item.id, accessToken, ebookFile?.ino),
+  });
+  return streams;
 }
 
 export async function handleStream(
@@ -777,6 +823,7 @@ export async function handleStream(
   config: ResolvedAddonConfig,
   rawId: string,
   requestedType: SupportedMediaType = ADDON_TYPE,
+  readerContext?: StreamReaderContext,
 ): Promise<{ streams: StremioStream[] }> {
   const itemId = extractItemId(rawId);
   if (!itemId) {
@@ -791,7 +838,7 @@ export async function handleStream(
       return { streams: [] };
     }
     return {
-      streams: buildEbookExternalStreams(item, client, accessToken),
+      streams: buildEbookExternalStreams(item, client, accessToken, requestedType, readerContext),
     };
   }
 
@@ -800,9 +847,9 @@ export async function handleStream(
     .filter((file) => Boolean(file.ino))
     .map((file, idx) => buildStreamEntry(item, file, idx, audioFiles.length, client, config, accessToken));
 
-  // If an audiobook also has a companion ebook, surface the web reader link alongside audio tracks
+  // If an audiobook also has a companion ebook, surface reader links alongside audio tracks
   if (config.includeEbooks && itemHasEbook(item)) {
-    streams.push(...buildEbookExternalStreams(item, client, accessToken));
+    streams.push(...buildEbookExternalStreams(item, client, accessToken, EBOOK_TYPE, readerContext));
   }
 
   return { streams };

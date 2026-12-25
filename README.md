@@ -10,9 +10,10 @@ A Node.js + TypeScript addon (Stremio Addon Protocol) that connects your self-ho
   - Automatically classifies your Audiobookshelf libraries into distinct Nuvio content types (`audiobook`, `ebook`, `comic`, and `manga`) with matching cover shapes (`square` for audiobooks, `poster` for ebooks/comics/manga).
   - Splits mixed audiobook + ebook libraries into separate catalogs automatically.
   - Supports **Search**, **Genre**, **Author**, and **Series** filtering (great for manga & comic series).
-- **Direct Audio Streaming & External E-Reader Links**:
+- **Direct Audio Streaming & Built-in Browser Reader**:
   - Streams audiobooks directly from Audiobookshelf (`/api/items/:id/file/:ino`) with HTTP Range seeking and `Authorization: Bearer` header support.
-  - Opens ebooks, comics, and manga (EPUB, PDF, CBZ, CBR) via Nuvio `externalUrl` links — either in **Audiobookshelf's built-in Web Reader** (with progress sync) or directly in your device's external reader app (ReadEra, Moon+ Reader, KOReader, Mihon, Kuro Reader, Apple Books, etc.).
+  - Includes a **built-in mobile-friendly Web Reader** hosted right inside this addon for **EPUB**, **CBZ (Comics & Manga with Vertical Scroll / RTL Manga / LTR Comic modes)**, and **PDF** — works seamlessly even with third-party book providers that only expose an `/abs` API endpoint (with no web UI at `/abs/item/:id`).
+  - Also provides a Bearer-authenticated **Download / App** proxy link so you can open files in external reader apps (Mihon, Kuro Reader, ReadEra, Moon+ Reader, KOReader, Apple Books, etc.).
 - **Flexible Configuration**:
   - **Web UI (`/configure`)**: Enter your Audiobookshelf URL & username/password (or API key), sign in to pick specific libraries, and copy your personalized `manifest.json` URL.
   - **Single-user `.env` mode**: Set `ABS_URL`, `ABS_USERNAME`, and `ABS_PASSWORD` (or `ABS_API_KEY`) in `.env` or Docker Compose and install `/manifest.json` directly with zero credentials in the URL.

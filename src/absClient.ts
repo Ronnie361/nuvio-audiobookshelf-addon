@@ -577,6 +577,79 @@ export class AudiobookshelfClient {
   }
 
   /**
+   * Returns true if the configured server URL points at an `/abs` compatibility subpath
+   * (e.g. https://books.example.com/abs), which typically exposes the ABS API without a web UI at /abs/item/:id.
+   */
+  hasAbsApiSubpath(): boolean {
+    try {
+      const pathname = new URL(this.config.absUrl).pathname.replace(/\/+$/, '').toLowerCase();
+      return pathname === '/abs' || pathname.endsWith('/abs');
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Downloads the raw ebook/comic/manga file bytes using Bearer auth (with automatic 401 refresh).
+   * Tries `/api/items/:id/ebook`, falling back to `/api/items/:id/ebook/:ino` and `/api/items/:id/file/:ino` on 404.
+   */
+  async fetchEbookFile(
+    itemId: string,
+    fileIno?: string,
+  ): Promise<{ buffer: Buffer; contentType: string; filename?: string }> {
+    const encodedId = encodeURIComponent(itemId);
+    const candidatePaths = [`/api/items/${encodedId}/ebook`];
+    if (fileIno) {
+      const encodedIno = encodeURIComponent(fileIno);
+      candidatePaths.push(`/api/items/${encodedId}/ebook/${encodedIno}`);
+      candidatePaths.push(`/api/items/${encodedId}/file/${encodedIno}`);
+    }
+
+    const requestPath = async (path: string): Promise<Response> => {
+      let token = await this.getAccessToken(false);
+      let res = await this.fetchWithTimeout(`${this.config.absUrl}${path}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401 && !this.config.apiKey) {
+        token = await this.getAccessToken(true);
+        res = await this.fetchWithTimeout(`${this.config.absUrl}${path}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      return res;
+    };
+
+    let lastStatus = 404;
+    let lastStatusText = 'Not Found';
+
+    for (const path of candidatePaths) {
+      const res = await requestPath(path);
+      if (res.ok) {
+        const arrayBuf = await res.arrayBuffer();
+        const contentType = res.headers.get('content-type') || 'application/octet-stream';
+        const disposition = res.headers.get('content-disposition') || '';
+        const filenameMatch =
+          disposition.match(/filename\*=UTF-8''([^;]+)/i) || disposition.match(/filename="?([^";]+)"?/i);
+        const filename = filenameMatch ? decodeURIComponent(filenameMatch[1].trim()) : undefined;
+        return {
+          buffer: Buffer.from(arrayBuf),
+          contentType,
+          filename,
+        };
+      }
+      lastStatus = res.status;
+      lastStatusText = res.statusText;
+      if (res.status !== 404) {
+        break;
+      }
+    }
+
+    throw new AbsApiError(`Failed to fetch ebook file (${lastStatus} ${lastStatusText})`, lastStatus);
+  }
+
+  /**
    * Builds a direct ebook/comic/manga file URL for external reader apps or download.
    */
   buildEbookFileUrl(itemId: string, accessToken: string, fileIno?: string): string {

@@ -473,19 +473,23 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
     });
     expect(comicMetaRes.body.meta.description).toContain('Format: CBZ');
 
-    // Manga externalUrl streams (Web Reader + Direct Download)
+    // Manga externalUrl streams (Built-in Browser Reader + Proxied Download + ABS Web UI on non-/abs server)
     const mangaStreamRes = await request(app).get(
       `/${token}/stream/manga/${encodeURIComponent('abs:li_onepiece_1')}.json`,
     );
     expect(mangaStreamRes.status).toBe(200);
-    expect(mangaStreamRes.body.streams).toHaveLength(2);
-    expect(mangaStreamRes.body.streams[0]).toMatchObject({
-      name: 'ABS Reader • CBZ',
+    expect(mangaStreamRes.body.streams).toHaveLength(3);
+    expect(mangaStreamRes.body.streams[0].name).toBe('Read in Browser • CBZ');
+    expect(mangaStreamRes.body.streams[0].externalUrl).toMatch(
+      new RegExp(`/${token}/read/manga/li_onepiece_1$`),
+    );
+    expect(mangaStreamRes.body.streams[1].name).toBe('Download / App • CBZ');
+    expect(mangaStreamRes.body.streams[1].externalUrl).toMatch(
+      new RegExp(`/${token}/ebook/li_onepiece_1$`),
+    );
+    expect(mangaStreamRes.body.streams[2]).toMatchObject({
+      name: 'ABS Web UI • CBZ',
       externalUrl: 'https://abs.example.com/item/li_onepiece_1',
-    });
-    expect(mangaStreamRes.body.streams[1]).toMatchObject({
-      name: 'Download • CBZ',
-      externalUrl: 'https://abs.example.com/api/items/li_onepiece_1/ebook/6000000000000001?token=my-secret',
     });
   });
 
@@ -674,5 +678,67 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
       { id: 'abs-continue-listening', type: 'audiobook' },
       { id: 'abs-lib-lib_books', type: 'audiobook' },
     ]);
+  });
+
+  it('omits broken /abs/item links for /abs API providers and serves built-in CBZ reader + Bearer-proxied download', async () => {
+    const { zipSync } = await import('fflate');
+    const cbzBytes = Buffer.from(
+      zipSync({
+        'page_01.png': new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        'page_02.jpg': new Uint8Array([255, 216, 255, 224]),
+      }),
+    );
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.pathname === '/abs/api/items/li_onepiece_1') {
+        return new Response(JSON.stringify(sampleManga), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.pathname === '/abs/api/items/li_onepiece_1/ebook') {
+        expect(headers.Authorization).toBe('Bearer sub-secret');
+        return new Response(cbzBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'application/vnd.comicbook+zip' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const app = createApp({ defaultConfig: null, fetchImpl: mockFetch });
+    const token = encodeConfig({ absUrl: 'https://books.example.com/abs', apiKey: 'sub-secret' });
+
+    // Stream list omits /abs/item/... and offers Read in Browser + Download / App
+    const streamRes = await request(app).get(
+      `/${token}/stream/manga/${encodeURIComponent('abs:li_onepiece_1')}.json`,
+    );
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.body.streams).toHaveLength(2);
+    expect(streamRes.body.streams.map((s: { name: string }) => s.name)).toEqual([
+      'Read in Browser • CBZ',
+      'Download / App • CBZ',
+    ]);
+    expect(JSON.stringify(streamRes.body)).not.toContain('/abs/item/');
+
+    // Built-in CBZ reader renders HTML with RTL default & page count
+    const readerRes = await request(app).get(`/${token}/read/manga/li_onepiece_1`);
+    expect(readerRes.status).toBe(200);
+    expect(readerRes.headers['content-type']).toContain('text/html');
+    expect(readerRes.text).toContain('One Piece Vol. 1');
+    expect(readerRes.text).toContain('"pageCount":2');
+    expect(readerRes.text).toContain('"defaultMode":"rtl"');
+
+    // Individual CBZ page image endpoint works from cached archive
+    const pageRes = await request(app).get(`/${token}/ebook-page/li_onepiece_1/0`);
+    expect(pageRes.status).toBe(200);
+    expect(pageRes.headers['content-type']).toContain('image/png');
+
+    // Bearer-proxied download endpoint returns attachment with filename
+    const dlRes = await request(app).get(`/${token}/ebook/li_onepiece_1`);
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers['content-disposition']).toContain('attachment; filename="One Piece Vol 01.cbz"');
   });
 });
