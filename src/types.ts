@@ -32,12 +32,21 @@ export interface ResolvedAddonConfig {
 
 // --- Audiobookshelf API types ---
 
+export interface AbsLibraryStats {
+  totalItems?: number;
+  numAudioFiles?: number;
+  numAudioTracks?: number;
+  totalDuration?: number;
+  totalSize?: number;
+}
+
 export interface AbsLibrary {
   id: string;
   name: string;
   mediaType: 'book' | 'podcast' | string;
   displayOrder?: number;
   icon?: string;
+  stats?: AbsLibraryStats;
 }
 
 export interface AbsFilterAuthor {

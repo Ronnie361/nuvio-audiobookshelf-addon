@@ -118,21 +118,21 @@ export interface AbsClientOptions {
 }
 
 /**
- * Encodes a filter value the way Audiobookshelf's libraryFilters.decode() expects:
- * `${group}.${encodeURIComponent(base64(value))}`
+ * Encodes a filter value for Audiobookshelf's `filter` query parameter (`${group}.${base64}`).
+ * Note: URLSearchParams handles URI-encoding of `+`, `/`, and `=` once on the wire.
  */
 export function encodeAbsFilter(
   group: 'genres' | 'authors' | 'series' | 'progress' | 'ebooks' | 'tracks',
   value: string,
 ): string {
   const b64 = Buffer.from(value, 'utf8').toString('base64');
-  return `${group}.${encodeURIComponent(b64)}`;
+  return `${group}.${b64}`;
 }
 
 export interface LibraryContentSummary {
   totalItems: number;
-  audioCount: number;
-  ebookCount: number;
+  hasAudio: boolean;
+  hasEbooks: boolean;
   sampleEbookFormat?: string;
 }
 
@@ -335,10 +335,13 @@ export class AudiobookshelfClient {
   }
 
   /**
-   * Lists all book libraries accessible to the configured user, filtered by config.libraryIds if set.
+   * Lists all book libraries accessible to the configured user (including native ABS audio stats),
+   * filtered by config.libraryIds if set.
    */
   async getBookLibraries(): Promise<AbsLibrary[]> {
-    const data = await this.request<{ libraries?: AbsLibrary[] }>('/api/libraries', { cacheable: true });
+    const data = await this.request<{ libraries?: AbsLibrary[] }>('/api/libraries?include=stats', {
+      cacheable: true,
+    });
     const allBooks = (data.libraries ?? []).filter((lib) => lib.mediaType === 'book');
 
     if (this.config.libraryIds.length === 0) {
@@ -470,10 +473,12 @@ export class AudiobookshelfClient {
   }
 
   /**
-   * Probes whether a book library contains audiobooks, ebooks/comics/manga, or both.
-   * Uses lightweight limit=1 filtered queries cached by TtlCache.
+   * Determines whether a book library contains audiobooks, ebooks/comics/manga, or both.
+   * Uses Audiobookshelf's native library stats (`?include=stats` / `/api/libraries/:id/stats`)
+   * plus direct inspection of returned items so filter quirks can never misclassify an audiobook library.
    */
-  async getLibraryContentSummary(libraryId: string): Promise<LibraryContentSummary> {
+  async getLibraryContentSummary(library: AbsLibrary): Promise<LibraryContentSummary> {
+    const libraryId = library.id;
     const cachePath = `/__summary__/${encodeURIComponent(libraryId)}`;
     const cKey = this.cacheKey(cachePath);
     const cached = this.cache.get<LibraryContentSummary>(cKey);
@@ -481,29 +486,65 @@ export class AudiobookshelfClient {
       return cached;
     }
 
-    const [allRes, ebookRes, noAudioRes] = await Promise.all([
-      this.getLibraryItems(libraryId, { limit: 1, page: 0 }),
-      this.getLibraryItems(libraryId, { limit: 1, page: 0, filter: encodeAbsFilter('ebooks', 'ebook') }),
-      this.getLibraryItems(libraryId, { limit: 1, page: 0, filter: encodeAbsFilter('tracks', 'none') }),
+    let stats = library.stats;
+    if (!stats) {
+      stats = await this.request<{
+        totalItems?: number;
+        numAudioFiles?: number;
+        numAudioTracks?: number;
+        totalDuration?: number;
+        totalSize?: number;
+      }>(`/api/libraries/${encodeURIComponent(libraryId)}/stats`, { cacheable: true }).catch(() => undefined);
+    }
+
+    const [sampleRes, ebookRes] = await Promise.all([
+      this.getLibraryItems(libraryId, { limit: 10, page: 0 }).catch(() => ({
+        results: [] as AbsLibraryItem[],
+        total: 0,
+        limit: 10,
+        page: 0,
+      })),
+      this.getLibraryItems(libraryId, {
+        limit: 5,
+        page: 0,
+        filter: encodeAbsFilter('ebooks', 'ebook'),
+      }).catch(() => ({
+        results: [] as AbsLibraryItem[],
+        total: 0,
+        limit: 5,
+        page: 0,
+      })),
     ]);
 
-    const totalItems = allRes.total ?? allRes.results?.length ?? 0;
-    const ebookCount = ebookRes.total ?? ebookRes.results?.length ?? 0;
-    const noAudioCount = noAudioRes.total ?? noAudioRes.results?.length ?? 0;
-    const audioCount = Math.max(0, totalItems - noAudioCount);
-    const sampleItem = ebookRes.results?.[0];
-    const sampleEbookFormat = (
-      sampleItem?.media?.ebookFormat ||
-      sampleItem?.media?.ebookFile?.ebookFormat ||
-      ''
-    )
-      .trim()
-      .toLowerCase() || undefined;
+    const sampleItems = sampleRes.results ?? [];
+    const totalItems = stats?.totalItems ?? sampleRes.total ?? sampleItems.length;
+
+    const statsAudioFiles = stats?.numAudioFiles ?? stats?.numAudioTracks ?? 0;
+    const statsDuration = stats?.totalDuration ?? 0;
+    const sampleHasAudio = sampleItems.some(
+      (item) =>
+        (item.media?.numAudioFiles ?? 0) > 0 ||
+        (item.media?.numTracks ?? 0) > 0 ||
+        (item.media?.audioFiles?.length ?? 0) > 0 ||
+        (item.media?.duration ?? 0) > 0,
+    );
+    const hasAudio = statsAudioFiles > 0 || statsDuration > 0 || sampleHasAudio;
+
+    // Only treat a library as having ebooks if at least one returned item actually has an ebookFile/ebookFormat
+    const ebookItems = [...(ebookRes.results ?? []), ...sampleItems].filter((item) =>
+      Boolean(item.media?.ebookFile || item.media?.ebookFormat),
+    );
+    const hasEbooks = ebookItems.length > 0;
+    const sampleEbook = ebookItems[0];
+    const sampleEbookFormat =
+      (sampleEbook?.media?.ebookFormat || sampleEbook?.media?.ebookFile?.ebookFormat || '')
+        .trim()
+        .toLowerCase() || undefined;
 
     const summary: LibraryContentSummary = {
       totalItems,
-      audioCount,
-      ebookCount,
+      hasAudio,
+      hasEbooks,
       sampleEbookFormat,
     };
     this.cache.set(cKey, summary);

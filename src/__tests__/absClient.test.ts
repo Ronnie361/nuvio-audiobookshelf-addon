@@ -19,9 +19,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('AudiobookshelfClient', () => {
-  it('encodes Audiobookshelf filter values using base64 + URI component encoding', () => {
+  it('encodes Audiobookshelf filter values using base64 (URI-encoded once by URLSearchParams)', () => {
     const encoded = encodeAbsFilter('genres', 'Sci-Fi & Fantasy');
-    expect(encoded).toBe(`genres.${encodeURIComponent(Buffer.from('Sci-Fi & Fantasy').toString('base64'))}`);
+    expect(encoded).toBe(`genres.${Buffer.from('Sci-Fi & Fantasy').toString('base64')}`);
   });
 
   it('filters libraries to mediaType === "book" and respects configured libraryIds', async () => {
@@ -43,7 +43,7 @@ describe('AudiobookshelfClient', () => {
     const libs = await client.getBookLibraries();
     expect(libs).toEqual([{ id: 'lib_books_2', name: 'Non-Fiction', mediaType: 'book' }]);
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://abs.example.com/api/libraries',
+      'https://abs.example.com/api/libraries?include=stats',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer test-token-123' }),
       }),

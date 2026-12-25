@@ -16,7 +16,7 @@ import type {
 } from './types.js';
 
 export const ADDON_ID = 'org.nuvio.audiobookshelf';
-export const ADDON_VERSION = '1.1.0';
+export const ADDON_VERSION = '1.1.1';
 export const ADDON_NAME = 'Audiobookshelf';
 export const ADDON_TYPE = 'audiobook';
 export const EBOOK_TYPE = 'ebook';
@@ -201,12 +201,9 @@ export function extractItemId(rawId: string): string | null {
 }
 
 export function itemHasAudio(item: AbsLibraryItem): boolean {
-  if (typeof item.media?.numAudioFiles === 'number') {
-    return item.media.numAudioFiles > 0;
-  }
-  if (Array.isArray(item.media?.audioFiles)) {
-    return item.media.audioFiles.length > 0;
-  }
+  if ((item.media?.numAudioFiles ?? 0) > 0) return true;
+  if ((item.media?.numTracks ?? 0) > 0) return true;
+  if (Array.isArray(item.media?.audioFiles) && item.media.audioFiles.length > 0) return true;
   return (item.media?.duration ?? 0) > 0;
 }
 
@@ -364,16 +361,18 @@ export async function buildManifest(
   const inspected: InspectedLibrary[] = await Promise.all(
     libraries.map(async (library) => {
       const [filterData, summary] = await Promise.all([
-        client.getLibraryFilterData(library.id).catch((): AbsLibraryFilterData => ({ authors: [], genres: [], series: [] })),
+        client
+          .getLibraryFilterData(library.id)
+          .catch((): AbsLibraryFilterData => ({ authors: [], genres: [], series: [] })),
         config.includeEbooks
-          ? client.getLibraryContentSummary(library.id).catch(
+          ? client.getLibraryContentSummary(library).catch(
               (): LibraryContentSummary => ({
                 totalItems: 1,
-                audioCount: 1,
-                ebookCount: 0,
+                hasAudio: true,
+                hasEbooks: false,
               }),
             )
-          : Promise.resolve<LibraryContentSummary>({ totalItems: 1, audioCount: 1, ebookCount: 0 }),
+          : Promise.resolve<LibraryContentSummary>({ totalItems: 1, hasAudio: true, hasEbooks: false }),
       ]);
       return { library, filterData, summary };
     }),
@@ -389,10 +388,12 @@ export async function buildManifest(
 
     const isEmptyLibrary = summary.totalItems === 0;
     const emptyReadingGuess =
-      isEmptyLibrary && config.includeEbooks && (MANGA_NAME_RE.test(library.name) || COMIC_NAME_RE.test(library.name) || EBOOK_NAME_RE.test(library.name));
+      isEmptyLibrary &&
+      config.includeEbooks &&
+      (MANGA_NAME_RE.test(library.name) || COMIC_NAME_RE.test(library.name) || EBOOK_NAME_RE.test(library.name));
 
-    const hasAudio = summary.audioCount > 0 || (isEmptyLibrary && !emptyReadingGuess);
-    const hasEbooks = config.includeEbooks && (summary.ebookCount > 0 || emptyReadingGuess);
+    const hasAudio = summary.hasAudio || (isEmptyLibrary && !emptyReadingGuess) || (!summary.hasEbooks && !emptyReadingGuess);
+    const hasEbooks = config.includeEbooks && (summary.hasEbooks || emptyReadingGuess);
 
     if (hasAudio) {
       activeTypes.add(ADDON_TYPE);

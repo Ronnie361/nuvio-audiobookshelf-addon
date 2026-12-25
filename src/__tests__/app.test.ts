@@ -170,8 +170,11 @@ const itemsById: Record<string, AbsLibraryItem> = {
   li_onepiece_1: sampleManga,
 };
 
-function createMockFetch(options: { includeReadingLibraries?: boolean } = {}) {
+function createMockFetch(
+  options: { includeReadingLibraries?: boolean; ignoreEbooksFilter?: boolean } = {},
+) {
   const includeReading = options.includeReadingLibraries === true;
+  const ignoreEbooksFilter = options.ignoreEbooksFilter === true;
   return vi.fn<typeof fetch>(async (input) => {
     const url = new URL(String(input));
     const pathname = url.pathname;
@@ -203,14 +206,34 @@ function createMockFetch(options: { includeReadingLibraries?: boolean } = {}) {
 
     if (pathname === '/api/libraries') {
       const libraries = [
-        { id: 'lib_books', name: 'Audiobooks', mediaType: 'book' },
+        {
+          id: 'lib_books',
+          name: 'Audiobooks',
+          mediaType: 'book',
+          stats: { totalItems: 2, numAudioFiles: 3, totalDuration: 115200 },
+        },
         { id: 'lib_pods', name: 'Podcasts', mediaType: 'podcast' },
       ];
       if (includeReading) {
         libraries.push(
-          { id: 'lib_ebooks', name: 'Ebooks', mediaType: 'book' },
-          { id: 'lib_comics', name: 'Comics', mediaType: 'book' },
-          { id: 'lib_manga', name: 'Manga', mediaType: 'book' },
+          {
+            id: 'lib_ebooks',
+            name: 'Ebooks',
+            mediaType: 'book',
+            stats: { totalItems: 1, numAudioFiles: 0, totalDuration: 0 },
+          },
+          {
+            id: 'lib_comics',
+            name: 'Comics',
+            mediaType: 'book',
+            stats: { totalItems: 1, numAudioFiles: 0, totalDuration: 0 },
+          },
+          {
+            id: 'lib_manga',
+            name: 'Manga',
+            mediaType: 'book',
+            stats: { totalItems: 1, numAudioFiles: 0, totalDuration: 0 },
+          },
         );
       }
       return new Response(JSON.stringify({ libraries }), {
@@ -296,7 +319,9 @@ function createMockFetch(options: { includeReadingLibraries?: boolean } = {}) {
       let results = [...(itemsByLibrary[libId] ?? [])];
 
       if (filter === encodeAbsFilter('ebooks', 'ebook')) {
-        results = results.filter((item) => Boolean(item.media.ebookFile || item.media.ebookFormat));
+        if (!ignoreEbooksFilter) {
+          results = results.filter((item) => Boolean(item.media.ebookFile || item.media.ebookFormat));
+        }
       } else if (filter === encodeAbsFilter('tracks', 'none')) {
         results = results.filter((item) => (item.media.numAudioFiles ?? item.media.audioFiles?.length ?? 0) === 0);
       } else if (filter === encodeAbsFilter('genres', 'Sci-Fi') || filter === encodeAbsFilter('authors', 'auth_herbert')) {
@@ -633,5 +658,21 @@ describe('Nuvio Audiobookshelf Addon HTTP API', () => {
     expect(streamRes.body.streams[0].behaviorHints.proxyHeaders.request.Authorization).toBe(
       'Bearer session-jwt-token',
     );
+  });
+
+  it('never misclassifies an audio-only library as ebook even if the ebooks filter returns unfiltered audio items', async () => {
+    const app = createApp({
+      defaultConfig: null,
+      fetchImpl: createMockFetch({ includeReadingLibraries: false, ignoreEbooksFilter: true }),
+    });
+    const token = encodeConfig({ absUrl: 'https://abs.example.com', apiKey: 'my-secret' });
+
+    const manifestRes = await request(app).get(`/${token}/manifest.json`);
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.body.types).toEqual(['audiobook']);
+    expect(manifestRes.body.catalogs.map((c: { id: string; type: string }) => ({ id: c.id, type: c.type }))).toEqual([
+      { id: 'abs-continue-listening', type: 'audiobook' },
+      { id: 'abs-lib-lib_books', type: 'audiobook' },
+    ]);
   });
 });
